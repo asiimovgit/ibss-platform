@@ -1,4 +1,4 @@
-resource "kind_cluster" "this" {
+resource "kind_cluster" "platform" {
   name           = var.cluster_name
   wait_for_ready = true
 
