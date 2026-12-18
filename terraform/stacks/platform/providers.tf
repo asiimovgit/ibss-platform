@@ -1,17 +1,17 @@
 provider "kind" {}
 
 provider "kubernetes" {
-  host                   = module.cluster.endpoint
-  client_certificate     = module.cluster.client_certificate
-  client_key             = module.cluster.client_key
-  cluster_ca_certificate = module.cluster.cluster_ca_certificate
+  host                   = module.kubernetes.endpoint
+  client_certificate     = module.kubernetes.client_certificate
+  client_key             = module.kubernetes.client_key
+  cluster_ca_certificate = module.kubernetes.cluster_ca_certificate
 }
 
 provider "helm" {
   kubernetes {
-    host                   = module.cluster.endpoint
-    client_certificate     = module.cluster.client_certificate
-    client_key             = module.cluster.client_key
-    cluster_ca_certificate = module.cluster.cluster_ca_certificate
+    host                   = module.kubernetes.endpoint
+    client_certificate     = module.kubernetes.client_certificate
+    client_key             = module.kubernetes.client_key
+    cluster_ca_certificate = module.kubernetes.cluster_ca_certificate
   }
 }
