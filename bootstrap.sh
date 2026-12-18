@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="${HOME}/.local/bin:${PATH}"
+mkdir -p "${HOME}/.local/bin"
+
+CLUSTER_NAME="${CLUSTER_NAME:-gitops-platform}"
+TARGET_REVISION="${TARGET_REVISION:-main}"
+SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-${HOME}/.config/sops/age/keys.txt}"
+REPO_URL="${1:-${REPO_URL:-$(git remote get-url origin 2>/dev/null || true)}}"
+
+if [[ -z "${REPO_URL}" ]]; then
+  echo "ERROR: No Git remote found. Pass repo URL as argument: ./bootstrap.sh https://github.com/<user>/ibss-platform.git"
+  exit 1
+fi
+
+install_cli() {
+  if ! command -v kind >/dev/null 2>&1; then
+    echo "Installing kind..."
+    curl -fsSL https://kind.sigs.k8s.io/dl/v0.26.0/kind-linux-amd64 -o "${HOME}/.local/bin/kind"
+    chmod +x "${HOME}/.local/bin/kind"
+  fi
+
+  if ! command -v sops >/dev/null 2>&1; then
+    echo "Installing sops..."
+    curl -fsSL https://github.com/getsops/sops/releases/download/v3.9.4/sops-v3.9.4.linux.amd64 -o "${HOME}/.local/bin/sops"
+    chmod +x "${HOME}/.local/bin/sops"
+  fi
+
+  if ! command -v age-keygen >/dev/null 2>&1; then
+    echo "Installing age..."
+    curl -fsSL https://github.com/FiloSottile/age/releases/download/v1.2.1/age-v1.2.1-linux-amd64.tar.gz | tar -xz -C /tmp
+    mv /tmp/age/age /tmp/age/age-keygen "${HOME}/.local/bin/"
+    rm -rf /tmp/age
+  fi
+
+  if ! command -v kubectl-argo-rollouts >/dev/null 2>&1; then
+    echo "Installing kubectl-argo-rollouts..."
+    curl -fsSL https://github.com/argoproj/argo-rollouts/releases/download/v1.7.2/kubectl-argo-rollouts-linux-amd64 -o "${HOME}/.local/bin/kubectl-argo-rollouts"
+    chmod +x "${HOME}/.local/bin/kubectl-argo-rollouts"
+  fi
+}
+
+ensure_age_key() {
+  mkdir -p "$(dirname "${SOPS_AGE_KEY_FILE}")"
+  if [[ ! -f "${SOPS_AGE_KEY_FILE}" ]]; then
+    echo "Generating age key at ${SOPS_AGE_KEY_FILE}..."
+    age-keygen -o "${SOPS_AGE_KEY_FILE}"
+    echo "NOTE: Update .sops.yaml with the public key above and re-encrypt workloads/base/secret.enc.yaml before pushing."
+  fi
+}
+
+build_and_load_images() {
+  for tag in v1 v2 v2-bad; do
+    echo "Building demo-app:${tag}..."
+    docker build --build-arg "APP_VERSION=${tag}" -t "demo-app:${tag}" app/
+    echo "Loading demo-app:${tag} into kind cluster ${CLUSTER_NAME}..."
+    kind load docker-image "demo-app:${tag}" --name "${CLUSTER_NAME}"
+  done
+}
+
+install_cli
+ensure_age_key
+
+echo "Provisioning Layer-0 infrastructure with Terraform..."
+terraform -chdir=terraform init
+terraform -chdir=terraform apply -auto-approve \
+  -var="cluster_name=${CLUSTER_NAME}" \
+  -var="repo_url=${REPO_URL}" \
+  -var="target_revision=${TARGET_REVISION}" \
+  -var="sops_age_key_file=${SOPS_AGE_KEY_FILE}"
+
+build_and_load_images
+
+echo "Waiting for ArgoCD server..."
+kubectl -n argocd rollout status deployment/argocd-server --timeout=300s
+
+ADMIN_PASS=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)
+
+cat <<EOF
+
+Bootstrap complete!
+- ArgoCD UI: kubectl -n argocd port-forward svc/argocd-server 8080:80
+  Username: admin
+  Password: ${ADMIN_PASS}
+- Check apps: kubectl get applications -n argocd
+- Dev endpoint:  curl -H "Host: dev.demo.local" http://localhost/
+- Prod endpoint: curl -H "Host: prod.demo.local" http://localhost/
+EOF

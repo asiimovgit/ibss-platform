@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/*"]
+  pull_request:
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Python unit tests
+        run: python3 -m unittest discover -s app -p "test_*.py" -v
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+
+      - name: Validate Terraform
+        run: |
+          terraform -chdir=terraform init -backend=false
+          terraform -chdir=terraform validate
+
+      - name: Validate Kustomize manifests
+        run: |
+          for d in infra/argocd-apps infra/istio infra/monitoring; do
+            kubectl kustomize "$d" > /dev/null
+          done
+
+      - name: Verify no plaintext Kubernetes Secrets in Git
+        run: |
+          if grep -rn "kind: Secret" workloads/ infra/ | grep -v "secret.enc.yaml"; then
+            echo "Plaintext Secret detected!"
+            exit 1
+          fi
