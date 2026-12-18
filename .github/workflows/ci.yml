@@ -24,8 +24,8 @@ jobs:
 
       - name: Validate Terraform
         run: |
-          terraform -chdir=terraform init -backend=false
-          terraform -chdir=terraform validate
+          terraform -chdir=terraform/stacks/platform init -backend=false
+          terraform -chdir=terraform/stacks/platform validate
 
       - name: Validate Kustomize manifests
         run: |

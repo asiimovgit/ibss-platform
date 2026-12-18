@@ -63,8 +63,9 @@ install_cli
 ensure_age_key
 
 echo "Provisioning Layer-0 infrastructure with Terraform..."
-terraform -chdir=terraform init
-terraform -chdir=terraform apply -auto-approve \
+terraform -chdir=terraform/stacks/platform init
+terraform -chdir=terraform/stacks/platform apply -auto-approve \
+  -var-file=../../envs/local/terraform.tfvars \
   -var="cluster_name=${CLUSTER_NAME}" \
   -var="repo_url=${REPO_URL}" \
   -var="target_revision=${TARGET_REVISION}" \

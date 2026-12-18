@@ -1,2 +1,3 @@
 repoURL: ""
 targetRevision: main
+path: infra/argocd-apps

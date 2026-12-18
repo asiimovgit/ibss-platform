@@ -1,9 +1,7 @@
 resource "kubernetes_namespace" "argocd" {
   metadata {
-    name = "argocd"
+    name = var.namespace
   }
-
-  depends_on = [helm_release.calico]
 }
 
 resource "kubernetes_secret" "sops_age" {
@@ -23,7 +21,7 @@ resource "helm_release" "argocd" {
   name       = "argocd"
   repository = "https://argoproj.github.io/argo-helm"
   chart      = "argo-cd"
-  version    = "7.7.16"
+  version    = var.argocd_chart_version
   namespace  = kubernetes_namespace.argocd.metadata[0].name
   wait       = true
   timeout    = 600
@@ -64,7 +62,7 @@ resource "helm_release" "argocd" {
         initContainers = [
           {
             name    = "install-ksops"
-            image   = "viaductoss/ksops:v4.3.2"
+            image   = var.ksops_image
             command = ["/bin/sh", "-c"]
             args    = ["cp /usr/local/bin/ksops /custom-tools/ksops"]
             volumeMounts = [
@@ -108,6 +106,11 @@ resource "helm_release" "root_app" {
   set {
     name  = "targetRevision"
     value = var.target_revision
+  }
+
+  set {
+    name  = "path"
+    value = var.root_app_path
   }
 
   depends_on = [helm_release.argocd]
