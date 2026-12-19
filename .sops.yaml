@@ -1,4 +1,0 @@
-creation_rules:
-  - path_regex: workloads/.*\.enc\.yaml$
-    encrypted_regex: ^(data|stringData)$
-    age: age1693nvualt4z7nlu8gyxrupg55deedel5vzz2a2mmq8s839d9dvjs8wq97t

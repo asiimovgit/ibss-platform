@@ -1,0 +1,6 @@
+# Isolated SOPS rules for demo-app (dev).
+# Swap `age` below with a dev-only age public key or KMS ARN for full key isolation.
+creation_rules:
+  - path_regex: .*\.enc\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    age: age1693nvualt4z7nlu8gyxrupg55deedel5vzz2a2mmq8s839d9dvjs8wq97t
