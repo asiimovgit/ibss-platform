@@ -6,6 +6,12 @@ TAG          ?= v2
 RATE         ?= 0.5
 TF_STACK     := terraform/stacks/platform
 TF_VARS      := ../../envs/local/terraform.tfvars
+OVERLAY_FILE  = workloads/overlays/$(ENV)/kustomization.yaml
+SECRET_FILE   = workloads/overlays/$(ENV)/secret.enc.yaml
+
+define check_env
+	@test -f "$(OVERLAY_FILE)" || { echo "ERROR: unknown ENV='$(ENV)' (expected: dev or prod)"; exit 1; }
+endef
 
 .PHONY: help set-repo bootstrap images init plan apply destroy \
         status sync ui argocd-pass prom-ui rollout-watch logs events \
@@ -22,7 +28,7 @@ help: ## Show available commands
 
 ##@ Setup & Lifecycle
 set-repo: ## Set GitHub repoURL across infra/argocd-apps (REPO_URL=...)
-	@test -n "$(REPO_URL)" || (echo "ERROR: usage: make set-repo REPO_URL=https://github.com/<user>/ibss-platform.git" && exit 1)
+	@test -n "$(REPO_URL)" || { echo "ERROR: usage: make set-repo REPO_URL=https://github.com/<user>/ibss-platform.git"; exit 1; }
 	@sed -i 's|https://github.com/YOUR_ORG/ibss-platform.git|$(REPO_URL)|g' infra/argocd-apps/*.yaml
 	@echo "Updated infra/argocd-apps/*.yaml -> $(REPO_URL)"
 
@@ -30,6 +36,7 @@ bootstrap: ## Full bootstrap via ./bootstrap.sh (CLIs, Terraform Layer-0, images
 	./bootstrap.sh $(REPO_URL)
 
 images: ## Rebuild and load demo-app:v1, v2, v2-bad into kind cluster
+	@docker info >/dev/null 2>&1 || { echo "ERROR: Docker daemon is not running."; exit 1; }
 	@for tag in v1 v2 v2-bad; do \
 		echo "Building demo-app:$$tag..."; \
 		docker build --build-arg "APP_VERSION=$$tag" -t "demo-app:$$tag" app/; \
@@ -55,15 +62,16 @@ destroy: ## Destroy kind cluster and Terraform-managed Layer-0 stack
 
 ##@ Observe & Debug
 status: ## Show ArgoCD apps, Rollouts, and Istio Gateway status
-	kubectl get applications -n argocd
-	kubectl get rollout -A
-	kubectl get gateway -n istio-system
+	@kubectl get applications -n argocd || { echo "ERROR: cluster unreachable or ArgoCD not installed."; exit 1; }
+	@kubectl get rollout -A 2>/dev/null || echo "(rollout CRD not installed yet — wait for argo-rollouts sync)"
+	@kubectl get gateway -n istio-system 2>/dev/null || echo "(gateway CRD not installed yet — wait for gateway-api sync)"
 
 sync: ## Force ArgoCD hard-refresh/reconcile (all apps, or APP=<name>)
 	@if [ -n "$(APP)" ]; then \
 		kubectl annotate application "$(APP)" -n argocd argocd.argoproj.io/refresh=hard --overwrite; \
 	else \
-		for app in $$(kubectl get applications -n argocd -o jsonpath='{.items[*].metadata.name}'); do \
+		apps=$$(kubectl get applications -n argocd -o jsonpath='{.items[*].metadata.name}') || exit 1; \
+		for app in $$apps; do \
 			kubectl annotate application "$$app" -n argocd argocd.argoproj.io/refresh=hard --overwrite; \
 		done; \
 	fi
@@ -79,44 +87,60 @@ prom-ui: ## Port-forward Prometheus UI to http://localhost:9090
 	kubectl -n monitoring port-forward svc/prometheus 9090:9090
 
 rollout-watch: ## Watch Argo Rollout canary progression (ENV=prod|dev)
+	$(check_env)
 	kubectl argo rollouts get rollout demo-app -n $(ENV) --watch
 
 logs: ## Tail demo-app pod logs (ENV=prod|dev)
+	$(check_env)
 	kubectl logs -n $(ENV) -l app=demo-app --tail=50 -f
 
 events: ## Show recent events for demo-app namespace (ENV=prod|dev)
+	$(check_env)
 	kubectl get events -n $(ENV) --sort-by='.lastTimestamp' | tail -n 20
 
 ##@ Release & Fault Injection (Declarative GitOps)
 promote: ## Bump image tag in overlay (usage: make promote ENV=prod TAG=v2)
-	@test -f "workloads/overlays/$(ENV)/kustomization.yaml" || (echo "ERROR: unknown ENV=$(ENV)" && exit 1)
-	@sed -i 's|value: demo-app:.*|value: demo-app:$(TAG)|' workloads/overlays/$(ENV)/kustomization.yaml
-	@echo "Set $(ENV) image tag -> $(TAG). Review diff, commit & push to trigger Argo Rollouts."
+	$(check_env)
+	@test -n "$(TAG)" || { echo "ERROR: TAG cannot be empty."; exit 1; }
+	@sed -i 's|value: demo-app:.*|value: demo-app:$(TAG)|' "$(OVERLAY_FILE)"
+	@echo "Set $(ENV) image tag -> $(TAG) in $(OVERLAY_FILE). Commit & push to trigger Argo Rollouts."
 
 fault: ## Set SIMULATE_ERROR_RATE in overlay (usage: make fault ENV=prod RATE=0.5)
-	@test -f "workloads/overlays/$(ENV)/kustomization.yaml" || (echo "ERROR: unknown ENV=$(ENV)" && exit 1)
+	$(check_env)
 	@awk '/containers\/0\/env\/1\/value/{print; getline; sub(/value: .*/, "value: \"$(RATE)\"")} {print}' \
-		workloads/overlays/$(ENV)/kustomization.yaml > workloads/overlays/$(ENV)/kustomization.yaml.tmp
-	@mv workloads/overlays/$(ENV)/kustomization.yaml.tmp workloads/overlays/$(ENV)/kustomization.yaml
-	@echo "Set $(ENV) SIMULATE_ERROR_RATE -> $(RATE). Commit & push to trigger auto-rollback test."
+		"$(OVERLAY_FILE)" > "$(OVERLAY_FILE).tmp" && mv "$(OVERLAY_FILE).tmp" "$(OVERLAY_FILE)"
+	@echo "Set $(ENV) SIMULATE_ERROR_RATE -> $(RATE) in $(OVERLAY_FILE). Commit & push to trigger auto-rollback test."
 
-##@ Secrets (SOPS + age)
-secret-edit: ## Open SOPS-encrypted secret in editor (auto re-encrypts on save)
-	sops workloads/base/secret.enc.yaml
+##@ Secrets (SOPS + age, per-environment)
+secret-edit: ## Open env SOPS secret in editor (ENV=dev|prod; handles unchanged exit 200)
+	$(check_env)
+	@test -f "$(SECRET_FILE)" || { echo "ERROR: missing $(SECRET_FILE)"; exit 1; }
+	@sops "$(SECRET_FILE)"; rc=$$?; \
+	if [ $$rc -eq 0 ]; then \
+		echo "Updated $(SECRET_FILE) (encrypted)."; \
+	elif [ $$rc -eq 200 ]; then \
+		echo "No changes made to $(SECRET_FILE)."; \
+	else \
+		exit $$rc; \
+	fi
 
-secret-set: ## Set/update a secret key (usage: make secret-set KEY=API_KEY VALUE=my-secret)
-	@test -n "$(KEY)" -a -n "$(VALUE)" || (echo "ERROR: usage: make secret-set KEY=API_KEY VALUE=my-secret" && exit 1)
-	sops --set '["stringData"]["$(KEY)"] "$(VALUE)"' workloads/base/secret.enc.yaml
-	@echo "Updated $(KEY) in workloads/base/secret.enc.yaml (encrypted)."
+secret-set: ## Set/update a secret key (ENV=dev|prod KEY=API_KEY VALUE=my-secret)
+	$(check_env)
+	@test -n "$(KEY)" -a -n "$(VALUE)" || { echo "ERROR: usage: make secret-set ENV=$(ENV) KEY=API_KEY VALUE=my-secret"; exit 1; }
+	@sops --set '["stringData"]["$(KEY)"] "$(VALUE)"' "$(SECRET_FILE)"
+	@echo "Updated $(KEY) in $(SECRET_FILE) (encrypted)."
 
-secret-rotate: secret-set ## Set secret key AND bump secret-rev annotation in rollout.yaml
-	@REV=$$(grep 'secret-rev:' workloads/base/rollout.yaml | grep -oE '[0-9]+' | head -n1); \
+secret-rotate: secret-set ## Set env secret key AND bump secret-rev for that ENV only
+	@REV=$$(awk '/annotations\/secret-rev/{getline; gsub(/[^0-9]/,""); print; exit}' "$(OVERLAY_FILE)"); \
+	test -n "$$REV" || { echo "ERROR: could not find secret-rev in $(OVERLAY_FILE)"; exit 1; }; \
 	NEXT=$$((REV + 1)); \
-	sed -i "s|secret-rev: \"$${REV}\"|secret-rev: \"$${NEXT}\"|" workloads/base/rollout.yaml; \
-	echo "Bumped secret-rev $${REV} -> $${NEXT}. Commit & push to roll pods."
+	awk -v next_rev="$$NEXT" '/annotations\/secret-rev/{print; getline; sub(/value: .*/, "value: \"" next_rev "\"")} {print}' \
+		"$(OVERLAY_FILE)" > "$(OVERLAY_FILE).tmp" && mv "$(OVERLAY_FILE).tmp" "$(OVERLAY_FILE)"; \
+	echo "Bumped $(ENV) secret-rev $$REV -> $$NEXT. Commit & push to roll $(ENV) pods."
 
-secret-view: ## Decrypt and display SOPS secret locally (never commit output)
-	sops -d workloads/base/secret.enc.yaml
+secret-view: ## Decrypt and display env SOPS secret locally (ENV=dev|prod)
+	$(check_env)
+	@sops -d "$(SECRET_FILE)"
 
 ##@ Test & Validate
 fmt: ## Format Terraform files recursively
@@ -136,15 +160,15 @@ validate: ## Validate Terraform, Helm chart, Kustomize, bash, and zero plaintext
 
 ##@ Live Demo Helpers
 demo-dev: ## Curl dev endpoint via Istio Gateway
-	curl -sS -H "Host: dev.demo.local" http://localhost/ && echo
+	@curl -sfS -H "Host: dev.demo.local" http://localhost/ && echo || { echo "ERROR: dev endpoint unreachable (check make status)."; exit 1; }
 
 demo-prod: ## Curl prod endpoint via Istio Gateway
-	curl -sS -H "Host: prod.demo.local" http://localhost/ && echo
+	@curl -sfS -H "Host: prod.demo.local" http://localhost/ && echo || { echo "ERROR: prod endpoint unreachable (check make status)."; exit 1; }
 
 demo-traffic: ## Send 60 requests to prod (for canary & bonus auto-rollback demo)
 	@for i in $$(seq 1 60); do \
 		printf "#%02d " "$$i"; \
-		curl -sS -w " [http=%{http_code}]\n" -H "Host: prod.demo.local" http://localhost/; \
+		curl -sS -w " [http=%{http_code}]\n" -H "Host: prod.demo.local" http://localhost/ || echo " [http=err]"; \
 		sleep 0.5; \
 	done
 

@@ -3,6 +3,9 @@ kind: Kustomization
 
 namespace: dev
 
+generators:
+  - ksops-generator.yaml
+
 resources:
   - ../../base
 
@@ -17,6 +20,9 @@ patches:
       - op: replace
         path: /spec/template/metadata/labels/env
         value: dev
+      - op: replace
+        path: /spec/template/metadata/annotations/secret-rev
+        value: "1"
       - op: replace
         path: /spec/template/spec/containers/0/image
         value: demo-app:v1
