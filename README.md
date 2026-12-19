@@ -72,7 +72,7 @@ kubectl argo rollouts get rollout demo-app -n prod --watch
 ArgoCD syncs automatically; Argo Rollouts shifts traffic `20% -> 50% -> 100%` via Istio `HTTPRoute`.
 
 ### 3. Zero-Trust Secret Rotation
-Edit `workloads/demo-app/base/secret.enc.yaml` with `sops`, bump `secret-rev: "2"` in `workloads/demo-app/base/rollout.yaml`, commit, and push. Verify `secret_checksum` updates on `curl -H "Host: prod.demo.local" http://localhost/` without any plaintext secret ever touching Git.
+Run `make secret-rotate APP=demo-app ENV=prod KEY=APP_SECRET VALUE=rotated-v2` (updates `workloads/demo-app/overlays/prod/secret.enc.yaml` via SOPS and bumps `secret-rev` in `prod/kustomization.yaml`), commit, and push. Verify `secret_checksum` updates on `curl -H "Host: prod.demo.local" http://localhost/` without any plaintext secret ever touching Git.
 
 ### 4. Drift Detection & Self-Healing
 ```bash
