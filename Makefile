@@ -8,7 +8,7 @@ TF_STACK     := terraform/stacks/platform
 TF_VARS      := ../../envs/local/terraform.tfvars
 
 .PHONY: help set-repo bootstrap images tf-init tf-plan tf-apply destroy \
-        status ui argocd-pass prom-ui rollout-watch logs events \
+        status sync ui argocd-pass prom-ui rollout-watch logs events \
         promote fault \
         secret-edit secret-set secret-view secret-rotate \
         test validate fmt \
@@ -58,6 +58,15 @@ status: ## Show ArgoCD apps, Rollouts, and Istio Gateway status
 	kubectl get applications -n argocd
 	kubectl get rollout -A
 	kubectl get gateway -n istio-system
+
+sync: ## Force ArgoCD hard-refresh/reconcile (all apps, or APP=<name>)
+	@if [ -n "$(APP)" ]; then \
+		kubectl annotate application "$(APP)" -n argocd argocd.argoproj.io/refresh=hard --overwrite; \
+	else \
+		for app in $$(kubectl get applications -n argocd -o jsonpath='{.items[*].metadata.name}'); do \
+			kubectl annotate application "$$app" -n argocd argocd.argoproj.io/refresh=hard --overwrite; \
+		done; \
+	fi
 
 argocd-pass: ## Print ArgoCD admin password
 	@echo -n "admin / "
