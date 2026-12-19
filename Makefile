@@ -7,7 +7,7 @@ RATE         ?= 0.5
 TF_STACK     := terraform/stacks/platform
 TF_VARS      := ../../envs/local/terraform.tfvars
 
-.PHONY: help set-repo bootstrap images tf-init tf-plan tf-apply destroy \
+.PHONY: help set-repo bootstrap images init plan apply destroy \
         status sync ui argocd-pass prom-ui rollout-watch logs events \
         promote fault \
         secret-edit secret-set secret-view secret-rotate \
@@ -41,13 +41,13 @@ images: ## Rebuild and load demo-app:v1, v2, v2-bad into kind cluster
 		fi; \
 	done
 
-tf-init: ## Initialize Terraform stack providers and modules
+init: ## Initialize Terraform stack providers and modules
 	terraform -chdir=$(TF_STACK) init
 
-tf-plan: ## Preview Layer-0 Terraform changes using envs/local/terraform.tfvars
+plan: ## Preview Layer-0 Terraform changes using envs/local/terraform.tfvars
 	terraform -chdir=$(TF_STACK) plan -var-file=$(TF_VARS)
 
-tf-apply: ## Apply Layer-0 Terraform changes using envs/local/terraform.tfvars
+apply: ## Apply Layer-0 Terraform changes using envs/local/terraform.tfvars
 	terraform -chdir=$(TF_STACK) apply -var-file=$(TF_VARS)
 
 destroy: ## Destroy kind cluster and Terraform-managed Layer-0 stack
