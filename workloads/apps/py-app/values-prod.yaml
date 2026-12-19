@@ -1,0 +1,26 @@
+# Per-env overrides for py-app in prod (layered over workloads/charts/app/values.yaml).
+# Edited by: make promote / fault / secret-rotate ENV=prod
+tag: v1
+simulateErrorRate: "0"
+secretRev: "1"
+
+# Steps are rendered through `tpl`, so {{ .Values.* }} works here.
+canary:
+  steps:
+    - setWeight: 20
+    - pause:
+        duration: 30s
+    - analysis:
+        templates:
+          - templateName: "{{ .Values.name }}-error-rate"
+        args:
+          - name: env
+            value: "{{ .Values.env }}"
+    - setWeight: 50
+    - pause:
+        duration: 30s
+
+pdb:
+  enabled: true
+hpa:
+  enabled: true

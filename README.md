@@ -19,7 +19,7 @@ Production-grade local Kubernetes GitOps, Multi-Tenant Security, and Progressive
 - **Progressive Delivery & Metrics-Driven Rollback**:
   - Centralized Istio Gateway API (`Gateway` in `istio-system`, `HTTPRoute`s in `dev`/`prod`).
   - Automated canary traffic splitting via Argo Rollouts (`20% -> 30s -> Analysis -> 50% -> 30s -> 100%` in `prod`).
-  - Prometheus `AnalysisTemplate` (`error-rate`) uses idle-safe PromQL (`or vector(0)`) and automatically aborts/reverts if 5xx error ratio exceeds 5%.
+  - Prometheus `AnalysisTemplate` (`<app>-error-rate`, prod canary step) uses idle-safe PromQL (`or vector(0)`) and automatically aborts/reverts if 5xx error ratio exceeds 5%.
 - **Fast Declarative Reconciliation & Unified Control Plane**:
   - ArgoCD `timeout.reconciliation: "15s"`, `selfHeal: true`, `prune: true`, `SkipDryRunOnMissingResource=true`, and retry backoff.
   - Single-command `bootstrap.sh` wrapper + categorized `Makefile` covering lifecycle, releases, fault injection, secrets, and debugging.
@@ -36,8 +36,8 @@ flowchart LR
   Argo -->|"ApplicationSet (workloads)"| Apps["workloads/*/overlays/*"]
 
   Client["Client / curl localhost:80"] --> GW["Istio Gateway (NodePort 30080)"]
-  GW -->|"HTTPRoute Weighted Split"| Stable["demo-app-stable"]
-  GW -->|"HTTPRoute Weighted Split"| Canary["demo-app-canary"]
+  GW -->|"HTTPRoute Weighted Split"| Stable["py-app-stable"]
+  GW -->|"HTTPRoute Weighted Split"| Canary["py-app-canary"]
 
   Prom["Prometheus"] -->|"Scrapes /metrics"| Canary
   Rollouts["Argo Rollouts"] -->|"5xx > 5% -> Auto-Abort"| GW
@@ -88,11 +88,11 @@ sequenceDiagram
 │   ├── monitoring/               # Lightweight Prometheus
 │   └── tenants/                  # dev/staging/prod Namespaces (PSS restricted, Quota, LimitRange)
 └── workloads/                    # Layer 2 multi-app workloads
-    └── demo-app/
-        ├── base/                 # Rollout, Services, HTTPRoute, NetworkPolicy, AnalysisTemplate
-        └── overlays/
-            ├── dev/              # .sops.yaml, ksops-generator, secret.enc.yaml, kustomization.yaml
-            └── prod/             # .sops.yaml, ksops-generator, secret.enc.yaml, kustomization.yaml, pdb.yaml
+    ├── charts/app/               # Shared chart: Rollout, Services, HTTPRoute, NetworkPolicy, AnalysisTemplate, PDB, HPA
+    └── apps/py-app/
+        ├── values-dev.yaml       # tag, replicas, canary steps, secretRev, fault rate
+        ├── values-prod.yaml      # same, plus analysis step, PDB + HPA
+        └── secrets/{dev,prod}/   # .sops.yaml, ksops-generator, secret.enc.yaml, kustomization.yaml
 ```
 
 ## Pinned Versions
@@ -143,7 +143,7 @@ Run `make` (or `make help`) for the full list:
 |---|---|
 | **Setup & Lifecycle** | `make set-repo`, `make bootstrap`, `make images`, `make init`, `make plan`, `make apply`, `make destroy` |
 | **Observe & Debug** | `make status`, `make sync [NAME=...]`, `make argocd-pass`, `make ui`, `make prom-ui`, `make rollout-watch [ENV=...]`, `make logs [ENV=...]`, `make events [ENV=...]` |
-| **Release & Fault** | `make promote APP=demo-app ENV=prod TAG=v2`, `make fault APP=demo-app ENV=prod RATE=0.5` |
+| **Release & Fault** | `make promote APP=py-app ENV=prod TAG=v2`, `make fault APP=py-app ENV=prod RATE=0.5` |
 | **Secrets (SOPS)** | `make secret-edit [APP=...] [ENV=...]`, `make secret-set`, `make secret-rotate`, `make secret-view` |
 | **Test & Validate** | `make fmt`, `make test`, `make validate` |
 | **Live Demo** | `make demo-dev`, `make demo-prod`, `make demo-traffic`, `make demo-drift` |
@@ -153,24 +153,24 @@ Run `make` (or `make help`) for the full list:
 1. **Show healthy platform**: `make status`, `make demo-dev`, `make demo-prod`, `make ui` (`http://localhost:8080`).
 2. **Progressive Canary Release**:
    ```bash
-   make promote APP=demo-app ENV=prod TAG=v2
-   git add workloads/ && git commit -m "chore(prod): promote demo-app to v2" && git push
+   make promote APP=py-app ENV=prod TAG=v2
+   git add workloads/ && git commit -m "chore(prod): promote py-app to v2" && git push
    make rollout-watch
    ```
 3. **Per-Env Secret Rotation**:
    ```bash
-   make secret-rotate APP=demo-app ENV=prod KEY=APP_SECRET VALUE=rotated-v2
+   make secret-rotate APP=py-app ENV=prod KEY=APP_SECRET VALUE=rotated-v2
    git add workloads/ && git commit -m "chore(prod): rotate APP_SECRET" && git push
    make demo-prod   # secret_checksum updates; dev stays unchanged
    ```
 4. **Drift Detection & Self-Healing**:
    ```bash
-   make demo-drift  # scales prod Rollout to 5; watch ArgoCD revert back to 2
+   make demo-drift  # scales dev Rollout to 5; watch ArgoCD revert back to 1 (prod replicas are HPA-owned)
    ```
 5. **Bonus: Metrics-Driven Auto-Rollback**:
    ```bash
-   make promote APP=demo-app ENV=prod TAG=v2-bad
-   make fault APP=demo-app ENV=prod RATE=0.5
+   make promote APP=py-app ENV=prod TAG=v2-bad
+   make fault APP=py-app ENV=prod RATE=0.5
    git add workloads/ && git commit -m "test(prod): trigger canary rollback" && git push
    make demo-traffic  # Prometheus detects >5% 5xx -> Argo Rollouts auto-aborts to stable
    ```
@@ -191,7 +191,7 @@ creation_rules:
 Then re-wrap the data key for all recipients:
 
 ```bash
-sops updatekeys workloads/demo-app/overlays/dev/secret.enc.yaml
+sops updatekeys workloads/apps/py-app/secrets/dev/secret.enc.yaml
 ```
 
 To offboard someone, remove their public key from `.sops.yaml`, re-run `sops updatekeys`, and rotate secrets with `make secret-rotate`.

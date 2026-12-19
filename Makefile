@@ -7,7 +7,7 @@ TAG          ?= v2
 RATE         ?= 0.5
 TF_STACK     := terraform/stacks/platform
 TF_VARS      := ../../envs/local/terraform.tfvars
-OVERLAY_FILE  = workloads/apps/$(APP)/app.yaml
+OVERLAY_FILE  = workloads/apps/$(APP)/values-$(ENV).yaml
 SECRET_FILE   = workloads/apps/$(APP)/secrets/$(ENV)/secret.enc.yaml
 
 define check_env
@@ -90,27 +90,26 @@ prom-ui: ## Port-forward Prometheus UI to http://localhost:9090
 
 rollout-watch: ## Watch Argo Rollout canary progression (ENV=prod|dev)
 	$(check_env)
-	kubectl argo rollouts get rollout demo-app -n $(ENV) --watch
+	kubectl argo rollouts get rollout $(APP) -n $(ENV) --watch
 
-logs: ## Tail demo-app pod logs (ENV=prod|dev)
+logs: ## Tail app pod logs (ENV=prod|dev)
 	$(check_env)
-	kubectl logs -n $(ENV) -l app=demo-app --tail=50 -f
+	kubectl logs -n $(ENV) -l app=$(APP) --tail=50 -f
 
-events: ## Show recent events for demo-app namespace (ENV=prod|dev)
+events: ## Show recent events for app namespace (ENV=prod|dev)
 	$(check_env)
 	kubectl get events -n $(ENV) --sort-by='.lastTimestamp' | tail -n 20
 
 ##@ Release & Fault Injection (Declarative GitOps)
-promote: ## Bump image tag in overlay (usage: make promote ENV=prod TAG=v2)
+promote: ## Bump image tag in env values (usage: make promote ENV=prod TAG=v2)
 	$(check_env)
 	@test -n "$(TAG)" || { echo "ERROR: TAG cannot be empty."; exit 1; }
-	@sed -i 's|value: demo-app:.*|value: demo-app:$(TAG)|' "$(OVERLAY_FILE)"
+	@sed -i 's|^tag:.*|tag: $(TAG)|' "$(OVERLAY_FILE)"
 	@echo "Set $(ENV) image tag -> $(TAG) in $(OVERLAY_FILE). Commit & push to trigger Argo Rollouts."
 
-fault: ## Set SIMULATE_ERROR_RATE in overlay (usage: make fault ENV=prod RATE=0.5)
+fault: ## Set SIMULATE_ERROR_RATE in env values (usage: make fault ENV=prod RATE=0.5)
 	$(check_env)
-	@awk '/containers\/0\/env\/1\/value/{print; getline; sub(/value: .*/, "value: \"$(RATE)\"")} {print}' \
-		"$(OVERLAY_FILE)" > "$(OVERLAY_FILE).tmp" && mv "$(OVERLAY_FILE).tmp" "$(OVERLAY_FILE)"
+	@sed -i 's|^simulateErrorRate:.*|simulateErrorRate: "$(RATE)"|' "$(OVERLAY_FILE)"
 	@echo "Set $(ENV) SIMULATE_ERROR_RATE -> $(RATE) in $(OVERLAY_FILE). Commit & push to trigger auto-rollback test."
 
 ##@ Secrets (SOPS + age, per-environment)
@@ -133,11 +132,10 @@ secret-set: ## Set/update a secret key (ENV=dev|prod KEY=API_KEY VALUE=my-secret
 	@echo "Updated $(KEY) in $(SECRET_FILE) (encrypted)."
 
 secret-rotate: secret-set ## Set env secret key AND bump secret-rev for that ENV only
-	@REV=$$(awk '/annotations\/secret-rev/{getline; gsub(/[^0-9]/,""); print; exit}' "$(OVERLAY_FILE)"); \
-	test -n "$$REV" || { echo "ERROR: could not find secret-rev in $(OVERLAY_FILE)"; exit 1; }; \
+	@REV=$$(sed -n 's/^secretRev: *"\{0,1\}\([0-9]*\).*/\1/p' "$(OVERLAY_FILE)"); \
+	test -n "$$REV" || { echo "ERROR: could not find secretRev in $(OVERLAY_FILE)"; exit 1; }; \
 	NEXT=$$((REV + 1)); \
-	awk -v next_rev="$$NEXT" '/annotations\/secret-rev/{print; getline; sub(/value: .*/, "value: \"" next_rev "\"")} {print}' \
-		"$(OVERLAY_FILE)" > "$(OVERLAY_FILE).tmp" && mv "$(OVERLAY_FILE).tmp" "$(OVERLAY_FILE)"; \
+	sed -i "s|^secretRev:.*|secretRev: \"$$NEXT\"|" "$(OVERLAY_FILE)"; \
 	echo "Bumped $(ENV) secret-rev $$REV -> $$NEXT. Commit & push to roll $(ENV) pods."
 
 secret-view: ## Decrypt and display env SOPS secret locally (ENV=dev|prod)
@@ -174,7 +172,7 @@ demo-traffic: ## Send 60 requests to prod (for canary & bonus auto-rollback demo
 		sleep 0.5; \
 	done
 
-demo-drift: ## Manually scale prod Rollout to 5 to trigger ArgoCD self-healing
-	kubectl scale rollout demo-app -n prod --replicas=5
-	@echo "Scaled to 5. Watch ArgoCD revert to 2:"
-	kubectl get rollout demo-app -n prod --watch
+demo-drift: ## Manually scale dev Rollout to 5 to trigger ArgoCD self-healing (prod replicas are HPA-owned)
+	kubectl scale rollout $(APP) -n dev --replicas=5
+	@echo "Scaled to 5. Watch ArgoCD revert to 1:"
+	kubectl get rollout $(APP) -n dev --watch

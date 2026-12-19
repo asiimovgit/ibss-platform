@@ -15,14 +15,14 @@ spec:
         generators:
           - list:
               elements:
+                # Per-env tag/replicas/canary/secrets live in workloads/apps/<name>/values-<env>.yaml
+                # and workloads/apps/<name>/secrets/<env>/ (both must exist before enabling an app/env).
                 - name: py-app
                   image: demo-app
-                  tag: v1
                   port: "8080"
                   hostPrefix: demo
                 # - name: njs-app
                 #   image: njs-app
-                #   tag: v1
                 #   port: "3000"
                 #   hostPrefix: njs
           - list:
@@ -31,23 +31,14 @@ spec:
                   env: dev
                   namespace: dev
                   server: https://kubernetes.default.svc
-                  replicas: "1"
-                  pdbEnabled: "false"
-                  hpaEnabled: "false"
                 - region: ap-south-1
                   env: prod
                   namespace: prod
                   server: https://kubernetes.default.svc
-                  replicas: "2"
-                  pdbEnabled: "true"
-                  hpaEnabled: "true"
                 # - region: ap-south-2
                 #   env: prod-dr
                 #   namespace: prod
                 #   server: https://<dr-eks-api-endpoint>
-                #   replicas: "2"
-                #   pdbEnabled: "true"
-                #   hpaEnabled: "true"
   template:
     metadata:
       name: "{{.name}}-{{.region}}-{{.env}}"
@@ -56,33 +47,35 @@ spec:
         - resources-finalizer.argocd.argoproj.io
     spec:
       project: workloads
-      source:
-        repoURL: https://github.com/asiimovgit/ibss-platform.git
-        targetRevision: main
-        path: workloads/charts/app
-        helm:
-          releaseName: "{{.name}}"
-          parameters:
-            - name: name
-              value: "{{.name}}"
-            - name: image
-              value: "{{.image}}"
-            - name: tag
-              value: "{{.tag}}"
-            - name: port
-              value: "{{.port}}"
-            - name: region
-              value: "{{.region}}"
-            - name: env
-              value: "{{.env}}"
-            - name: replicas
-              value: "{{.replicas}}"
-            - name: hostname
-              value: "{{.env}}.{{.hostPrefix}}.local"
-            - name: pdb.enabled
-              value: "{{.pdbEnabled}}"
-            - name: hpa.enabled
-              value: "{{.hpaEnabled}}"
+      sources:
+        - repoURL: https://github.com/asiimovgit/ibss-platform.git
+          targetRevision: main
+          ref: values
+        # SOPS-encrypted Secret, decrypted by KSOPS.
+        - repoURL: https://github.com/asiimovgit/ibss-platform.git
+          targetRevision: main
+          path: "workloads/apps/{{.name}}/secrets/{{.env}}"
+        - repoURL: https://github.com/asiimovgit/ibss-platform.git
+          targetRevision: main
+          path: workloads/charts/app
+          helm:
+            releaseName: "{{.name}}"
+            valueFiles:
+              - "$values/workloads/apps/{{.name}}/values-{{.env}}.yaml"
+            # Only identity/topology here: parameters override valueFiles.
+            parameters:
+              - name: name
+                value: "{{.name}}"
+              - name: image
+                value: "{{.image}}"
+              - name: port
+                value: "{{.port}}"
+              - name: region
+                value: "{{.region}}"
+              - name: env
+                value: "{{.env}}"
+              - name: hostname
+                value: "{{.env}}.{{.hostPrefix}}.local"
       destination:
         server: "{{.server}}"
         namespace: "{{.namespace}}"
