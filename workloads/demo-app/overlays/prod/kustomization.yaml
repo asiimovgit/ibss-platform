@@ -33,7 +33,7 @@ patches:
         value: prod
       - op: replace
         path: /spec/template/spec/containers/0/env/1/value
-        value: "0"
+        value: "0.5"
       - op: replace
         path: /spec/strategy/canary/steps
         value:
