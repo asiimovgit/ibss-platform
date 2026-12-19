@@ -95,7 +95,7 @@ sequenceDiagram
             └── prod/             # .sops.yaml, ksops-generator, secret.enc.yaml, kustomization.yaml, pdb.yaml
 ```
 
-## Pinned Versions (December 2026)
+## Pinned Versions
 
 | Component | Version / Source |
 |---|---|
