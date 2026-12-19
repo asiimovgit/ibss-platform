@@ -23,7 +23,7 @@ spec:
       finalizers:
         - resources-finalizer.argocd.argoproj.io
     spec:
-      project: default
+      project: workloads
       source:
         repoURL: https://github.com/asiimovgit/ibss-platform.git
         targetRevision: main

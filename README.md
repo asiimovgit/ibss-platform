@@ -105,3 +105,13 @@ Prometheus scrapes 5xx responses, `AnalysisRun` (`error-rate`) breaches `> 0.05`
 | `localhost:80` not responding | `kubectl get svc -n istio-system` (confirm NodePort `30080` exists and `main-gateway` is `Programmed`) |
 | `AnalysisRun` failing with no traffic | Confirm Prometheus is scraping pods: `kubectl port-forward -n monitoring svc/prometheus 9090:9090` |
 | Canary stuck `Paused` or `Degraded` | `kubectl argo rollouts get rollout demo-app -n prod` |
+
+## Production Scaling Roadmap
+
+This repo isolates `platform` vs `workloads` via ArgoCD `AppProject` RBAC (`infra/argocd-apps/projects.yaml`) and scales environments automatically via `ApplicationSet` (`infra/argocd-apps/demo-app-appset.yaml`). For 20+ microservices in cloud prod:
+
+- **Multi-app layout**: Nest under `workloads/<app>/{base,overlays/*}` with a matrix/directory `ApplicationSet`.
+- **KMS-backed per-env SOPS keys**: Separate `dev`/`prod` keys via AWS/GCP KMS so `dev` cannot decrypt `prod`.
+- **Automated image promotion**: Replace local `kind`/`ctr` loading with GHCR/ECR + ArgoCD Image Updater.
+- **Zero-touch secret reload**: Add Stakater Reloader (or Kustomize hash suffixes) to remove manual `secret-rev` bumps.
+- **Observability & HA**: Add `metrics-server`, Prometheus persistent storage (PVC), and HA `argocd-repo-server`; switch Istio Gateway from `NodePort` to `LoadBalancer`.
