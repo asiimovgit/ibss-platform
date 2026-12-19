@@ -67,9 +67,9 @@ status: ## Show ArgoCD apps, Rollouts, and Istio Gateway status
 	@kubectl get rollout -A 2>/dev/null || echo "(rollout CRD not installed yet — wait for argo-rollouts sync)"
 	@kubectl get gateway -n istio-system 2>/dev/null || echo "(gateway CRD not installed yet — wait for gateway-api sync)"
 
-sync: ## Force ArgoCD hard-refresh/reconcile (all apps, or APP=<name>)
-	@if [ -n "$(APP)" ]; then \
-		kubectl annotate application "$(APP)" -n argocd argocd.argoproj.io/refresh=hard --overwrite; \
+sync: ## Force ArgoCD hard-refresh/reconcile (all apps, or NAME=<app>)
+	@if [ -n "$(NAME)" ]; then \
+		kubectl annotate application "$(NAME)" -n argocd argocd.argoproj.io/refresh=hard --overwrite; \
 	else \
 		apps=$$(kubectl get applications -n argocd -o jsonpath='{.items[*].metadata.name}') || exit 1; \
 		for app in $$apps; do \

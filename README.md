@@ -142,7 +142,7 @@ Run `make` (or `make help`) for the full list:
 | Category | Commands |
 |---|---|
 | **Setup & Lifecycle** | `make set-repo`, `make bootstrap`, `make images`, `make init`, `make plan`, `make apply`, `make destroy` |
-| **Observe & Debug** | `make status`, `make sync [APP=...]`, `make argocd-pass`, `make ui`, `make prom-ui`, `make rollout-watch [ENV=...]`, `make logs [ENV=...]`, `make events [ENV=...]` |
+| **Observe & Debug** | `make status`, `make sync [NAME=...]`, `make argocd-pass`, `make ui`, `make prom-ui`, `make rollout-watch [ENV=...]`, `make logs [ENV=...]`, `make events [ENV=...]` |
 | **Release & Fault** | `make promote APP=demo-app ENV=prod TAG=v2`, `make fault APP=demo-app ENV=prod RATE=0.5` |
 | **Secrets (SOPS)** | `make secret-edit [APP=...] [ENV=...]`, `make secret-set`, `make secret-rotate`, `make secret-view` |
 | **Test & Validate** | `make fmt`, `make test`, `make validate` |
