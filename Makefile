@@ -33,8 +33,8 @@ set-repo: ## Set GitHub repoURL across infra/argocd-apps (REPO_URL=...)
 	@sed -i 's|https://github.com/YOUR_ORG/ibss-platform.git|$(REPO_URL)|g' infra/argocd-apps/*.yaml
 	@echo "Updated infra/argocd-apps/*.yaml -> $(REPO_URL)"
 
-bootstrap: ## Full bootstrap via ./bootstrap.sh (CLIs, Terraform Layer-0, images, ArgoCD)
-	./bootstrap.sh $(REPO_URL)
+bootstrap: ## Full bootstrap via ./scripts/bootstrap.sh (CLIs, Terraform Layer-0, images, ArgoCD)
+	./scripts/bootstrap.sh $(REPO_URL)
 
 images: ## Rebuild and load demo-app:v1, v2, v2-bad into kind cluster
 	@docker info >/dev/null 2>&1 || { echo "ERROR: Docker daemon is not running."; exit 1; }
@@ -156,7 +156,7 @@ validate: ## Validate Terraform, Helm chart, Kustomize, bash, and zero plaintext
 		kubectl kustomize "$$d" > /dev/null && echo "OK: $$d"; \
 	done
 	@! (grep -rn "^kind: Secret" workloads/ infra/ | grep -v "secret.enc.yaml") && echo "OK: zero plaintext Secrets"
-	bash -n bootstrap.sh
+	bash -n scripts/bootstrap.sh
 
 ##@ Live Demo Helpers
 demo-dev: ## Curl dev endpoint via Istio Gateway

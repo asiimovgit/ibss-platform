@@ -74,7 +74,7 @@ sequenceDiagram
 ```text
 .
 ├── app/                          # Python 3.12 stdlib demo server + tests + non-root Dockerfile
-├── bootstrap.sh                  # Single-command bootstrap wrapper (CLIs, Terraform, images)
+├── scripts/bootstrap.sh          # Single-command bootstrap wrapper (CLIs, Terraform, images)
 ├── Makefile                      # Unified operator control plane (make help)
 ├── .github/workflows/ci.yml      # Tests, Terraform validate, Kustomize lint, secret scan
 ├── terraform/                    # Layer 0 IaC (mKart/mStudio style)

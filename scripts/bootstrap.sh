@@ -5,7 +5,7 @@ export PATH="${HOME}/.local/bin:${PATH}"
 mkdir -p "${HOME}/.local/bin"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "${SCRIPT_DIR}"
+cd "${SCRIPT_DIR}/.."
 
 CLUSTER_NAME="${CLUSTER_NAME:-gitops-platform}"
 SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-${HOME}/.config/sops/age/keys.txt}"
