@@ -81,12 +81,12 @@ events: ## Show recent events for demo-app namespace (ENV=prod|dev)
 ##@ Release & Fault Injection (Declarative GitOps)
 promote: ## Bump image tag in overlay (usage: make promote ENV=prod TAG=v2)
 	@test -f "workloads/overlays/$(ENV)/kustomization.yaml" || (echo "ERROR: unknown ENV=$(ENV)" && exit 1)
-	@sed -i 's|newTag: .*|newTag: $(TAG)|' workloads/overlays/$(ENV)/kustomization.yaml
+	@sed -i 's|value: demo-app:.*|value: demo-app:$(TAG)|' workloads/overlays/$(ENV)/kustomization.yaml
 	@echo "Set $(ENV) image tag -> $(TAG). Review diff, commit & push to trigger Argo Rollouts."
 
 fault: ## Set SIMULATE_ERROR_RATE in overlay (usage: make fault ENV=prod RATE=0.5)
 	@test -f "workloads/overlays/$(ENV)/kustomization.yaml" || (echo "ERROR: unknown ENV=$(ENV)" && exit 1)
-	@awk '/name: SIMULATE_ERROR_RATE/{print; getline; sub(/value: .*/, "value: \"$(RATE)\"")} {print}' \
+	@awk '/containers\/0\/env\/1\/value/{print; getline; sub(/value: .*/, "value: \"$(RATE)\"")} {print}' \
 		workloads/overlays/$(ENV)/kustomization.yaml > workloads/overlays/$(ENV)/kustomization.yaml.tmp
 	@mv workloads/overlays/$(ENV)/kustomization.yaml.tmp workloads/overlays/$(ENV)/kustomization.yaml
 	@echo "Set $(ENV) SIMULATE_ERROR_RATE -> $(RATE). Commit & push to trigger auto-rollback test."
