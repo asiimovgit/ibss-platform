@@ -1,25 +1,43 @@
 .DEFAULT_GOAL := help
 
 CLUSTER_NAME ?= gitops-platform
+ENV          ?= prod
+TAG          ?= v2
+RATE         ?= 0.5
 TF_STACK     := terraform/stacks/platform
 TF_VARS      := ../../envs/local/terraform.tfvars
 
-.PHONY: help set-repo bootstrap tf-plan tf-apply destroy status ui rollout-watch logs secret-edit secret-set secret-view test validate demo-dev demo-prod demo-traffic demo-drift
+.PHONY: help set-repo bootstrap images tf-init tf-plan tf-apply destroy \
+        status ui argocd-pass prom-ui rollout-watch logs events \
+        promote fault \
+        secret-edit secret-set secret-view secret-rotate \
+        test validate fmt \
+        demo-dev demo-prod demo-traffic demo-drift
 
 help: ## Show available commands
-	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} \
-		/^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } \
+	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m [VAR=value]\n"} \
+		/^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2 } \
 		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
 	@echo
 
 ##@ Setup & Lifecycle
-set-repo: ## Set GitHub repoURL across infra/argocd-apps (usage: make set-repo REPO_URL=https://github.com/user/repo.git)
-	@test -n "$(REPO_URL)" || (echo "ERROR: pass REPO_URL=https://github.com/<user>/ibss-platform.git" && exit 1)
+set-repo: ## Set GitHub repoURL across infra/argocd-apps (REPO_URL=...)
+	@test -n "$(REPO_URL)" || (echo "ERROR: usage: make set-repo REPO_URL=https://github.com/<user>/ibss-platform.git" && exit 1)
 	@sed -i 's|https://github.com/YOUR_ORG/ibss-platform.git|$(REPO_URL)|g' infra/argocd-apps/*.yaml
 	@echo "Updated infra/argocd-apps/*.yaml -> $(REPO_URL)"
 
-bootstrap: ## Provision kind, Calico, ArgoCD+KSOPS, Istio, Rollouts, and demo workloads
+bootstrap: ## Full bootstrap via ./bootstrap.sh (CLIs, Terraform Layer-0, images, ArgoCD)
 	./bootstrap.sh $(REPO_URL)
+
+images: ## Rebuild and load demo-app:v1, v2, v2-bad into kind cluster
+	@for tag in v1 v2 v2-bad; do \
+		echo "Building demo-app:$$tag..."; \
+		docker build --build-arg "APP_VERSION=$$tag" -t "demo-app:$$tag" app/; \
+		kind load docker-image "demo-app:$$tag" --name "$(CLUSTER_NAME)"; \
+	done
+
+tf-init: ## Initialize Terraform stack providers and modules
+	terraform -chdir=$(TF_STACK) init
 
 tf-plan: ## Preview Layer-0 Terraform changes using envs/local/terraform.tfvars
 	terraform -chdir=$(TF_STACK) plan -var-file=$(TF_VARS)
@@ -36,16 +54,37 @@ status: ## Show ArgoCD apps, Rollouts, and Istio Gateway status
 	kubectl get rollout -A
 	kubectl get gateway -n istio-system
 
-ui: ## Print ArgoCD admin password and port-forward UI to http://localhost:8080
-	@echo "Username: admin"
-	@echo -n "Password: " && kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo
+argocd-pass: ## Print ArgoCD admin password
+	@echo -n "admin / "
+	@kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo
+
+ui: argocd-pass ## Print ArgoCD credentials and port-forward UI to http://localhost:8080
 	kubectl -n argocd port-forward svc/argocd-server 8080:80
 
-rollout-watch: ## Watch prod Argo Rollout canary progression live
-	kubectl argo rollouts get rollout demo-app -n prod --watch
+prom-ui: ## Port-forward Prometheus UI to http://localhost:9090
+	kubectl -n monitoring port-forward svc/prometheus 9090:9090
 
-logs: ## Tail prod demo-app pod logs
-	kubectl logs -n prod -l app=demo-app --tail=50 -f
+rollout-watch: ## Watch Argo Rollout canary progression (ENV=prod|dev)
+	kubectl argo rollouts get rollout demo-app -n $(ENV) --watch
+
+logs: ## Tail demo-app pod logs (ENV=prod|dev)
+	kubectl logs -n $(ENV) -l app=demo-app --tail=50 -f
+
+events: ## Show recent events for demo-app namespace (ENV=prod|dev)
+	kubectl get events -n $(ENV) --sort-by='.lastTimestamp' | tail -n 20
+
+##@ Release & Fault Injection (Declarative GitOps)
+promote: ## Bump image tag in overlay (usage: make promote ENV=prod TAG=v2)
+	@test -f "workloads/overlays/$(ENV)/kustomization.yaml" || (echo "ERROR: unknown ENV=$(ENV)" && exit 1)
+	@sed -i 's|newTag: .*|newTag: $(TAG)|' workloads/overlays/$(ENV)/kustomization.yaml
+	@echo "Set $(ENV) image tag -> $(TAG). Review diff, commit & push to trigger Argo Rollouts."
+
+fault: ## Set SIMULATE_ERROR_RATE in overlay (usage: make fault ENV=prod RATE=0.5)
+	@test -f "workloads/overlays/$(ENV)/kustomization.yaml" || (echo "ERROR: unknown ENV=$(ENV)" && exit 1)
+	@awk '/name: SIMULATE_ERROR_RATE/{print; getline; sub(/value: .*/, "value: \"$(RATE)\"")} {print}' \
+		workloads/overlays/$(ENV)/kustomization.yaml > workloads/overlays/$(ENV)/kustomization.yaml.tmp
+	@mv workloads/overlays/$(ENV)/kustomization.yaml.tmp workloads/overlays/$(ENV)/kustomization.yaml
+	@echo "Set $(ENV) SIMULATE_ERROR_RATE -> $(RATE). Commit & push to trigger auto-rollback test."
 
 ##@ Secrets (SOPS + age)
 secret-edit: ## Open SOPS-encrypted secret in editor (auto re-encrypts on save)
@@ -54,17 +93,27 @@ secret-edit: ## Open SOPS-encrypted secret in editor (auto re-encrypts on save)
 secret-set: ## Set/update a secret key (usage: make secret-set KEY=API_KEY VALUE=my-secret)
 	@test -n "$(KEY)" -a -n "$(VALUE)" || (echo "ERROR: usage: make secret-set KEY=API_KEY VALUE=my-secret" && exit 1)
 	sops --set '["stringData"]["$(KEY)"] "$(VALUE)"' workloads/base/secret.enc.yaml
-	@echo "Updated $(KEY) in workloads/base/secret.enc.yaml (encrypted). Bump secret-rev in workloads/base/rollout.yaml and push."
+	@echo "Updated $(KEY) in workloads/base/secret.enc.yaml (encrypted)."
+
+secret-rotate: secret-set ## Set secret key AND bump secret-rev annotation in rollout.yaml
+	@REV=$$(grep 'secret-rev:' workloads/base/rollout.yaml | grep -oE '[0-9]+' | head -n1); \
+	NEXT=$$((REV + 1)); \
+	sed -i "s|secret-rev: \"$${REV}\"|secret-rev: \"$${NEXT}\"|" workloads/base/rollout.yaml; \
+	echo "Bumped secret-rev $${REV} -> $${NEXT}. Commit & push to roll pods."
 
 secret-view: ## Decrypt and display SOPS secret locally (never commit output)
 	sops -d workloads/base/secret.enc.yaml
 
 ##@ Test & Validate
+fmt: ## Format Terraform files recursively
+	terraform fmt -recursive terraform/
+
 test: ## Run Python unit tests
 	python3 -m unittest discover -s app -p "test_*.py" -v
 
-validate: ## Validate Terraform, Kustomize manifests, and confirm no plaintext Secrets in Git
+validate: ## Validate Terraform, Helm chart, Kustomize, bash, and zero plaintext Secrets
 	terraform -chdir=$(TF_STACK) validate
+	helm lint terraform/charts/root-app
 	@for d in infra/argocd-apps infra/istio infra/monitoring; do \
 		kubectl kustomize "$$d" > /dev/null && echo "OK: $$d"; \
 	done
