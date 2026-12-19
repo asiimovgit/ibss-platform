@@ -65,14 +65,14 @@ curl -H "Host: prod.demo.local" http://localhost/
 ```
 
 ### 2. Progressive Canary Version Update
-Update `newTag: v1` to `newTag: v2` in `workloads/overlays/prod/kustomization.yaml`, commit, and push:
+Update `newTag: v1` to `newTag: v2` in `workloads/demo-app/overlays/prod/kustomization.yaml`, commit, and push:
 ```bash
 kubectl argo rollouts get rollout demo-app -n prod --watch
 ```
 ArgoCD syncs automatically; Argo Rollouts shifts traffic `20% -> 50% -> 100%` via Istio `HTTPRoute`.
 
 ### 3. Zero-Trust Secret Rotation
-Edit `workloads/base/secret.enc.yaml` with `sops`, bump `secret-rev: "2"` in `workloads/base/rollout.yaml`, commit, and push. Verify `secret_checksum` updates on `curl -H "Host: prod.demo.local" http://localhost/` without any plaintext secret ever touching Git.
+Edit `workloads/demo-app/base/secret.enc.yaml` with `sops`, bump `secret-rev: "2"` in `workloads/demo-app/base/rollout.yaml`, commit, and push. Verify `secret_checksum` updates on `curl -H "Host: prod.demo.local" http://localhost/` without any plaintext secret ever touching Git.
 
 ### 4. Drift Detection & Self-Healing
 ```bash
@@ -82,7 +82,7 @@ kubectl get rollout demo-app -n prod
 ```
 
 ### 5. Bonus: Metrics-Driven Automated Rollback
-Set `newTag: v2-bad` and `SIMULATE_ERROR_RATE: "0.5"` in `workloads/overlays/prod/kustomization.yaml`, commit, and push. Generate traffic:
+Set `newTag: v2-bad` and `SIMULATE_ERROR_RATE: "0.5"` in `workloads/demo-app/overlays/prod/kustomization.yaml`, commit, and push. Generate traffic:
 ```bash
 for i in $(seq 1 60); do curl -s -o /dev/null -w "%{http_code}\n" -H "Host: prod.demo.local" http://localhost/; sleep 0.5; done
 ```
@@ -108,7 +108,7 @@ Prometheus scrapes 5xx responses, `AnalysisRun` (`error-rate`) breaches `> 0.05`
 
 ## Production Scaling Roadmap
 
-This repo isolates `platform` vs `workloads` via ArgoCD `AppProject` RBAC (`infra/argocd-apps/projects.yaml`) and scales environments automatically via `ApplicationSet` (`infra/argocd-apps/demo-app-appset.yaml`). For 20+ microservices in cloud prod:
+This repo isolates `platform` vs `workloads` via ArgoCD `AppProject` RBAC (`infra/argocd-apps/projects.yaml`) and scales environments automatically via `ApplicationSet` (`infra/argocd-apps/workloads-appset.yaml`). For 20+ microservices in cloud prod:
 
 - **Multi-app layout**: Nest under `workloads/<app>/{base,overlays/*}` with a matrix/directory `ApplicationSet`.
 - **KMS-backed per-env SOPS keys**: Separate `dev`/`prod` keys via AWS/GCP KMS so `dev` cannot decrypt `prod`.

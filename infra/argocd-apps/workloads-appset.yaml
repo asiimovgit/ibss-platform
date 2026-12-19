@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
-  name: demo-app
+  name: workloads
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "2"
@@ -15,10 +15,10 @@ spec:
         repoURL: https://github.com/asiimovgit/ibss-platform.git
         revision: main
         directories:
-          - path: workloads/overlays/*
+          - path: workloads/*/overlays/*
   template:
     metadata:
-      name: "demo-app-{{.path.basename}}"
+      name: "{{index .path.segments 1}}-{{.path.basename}}"
       namespace: argocd
       finalizers:
         - resources-finalizer.argocd.argoproj.io

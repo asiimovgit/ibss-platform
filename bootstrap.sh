@@ -62,7 +62,7 @@ ensure_age_key() {
   if [[ ! -f "${SOPS_AGE_KEY_FILE}" ]]; then
     echo "Generating age key at ${SOPS_AGE_KEY_FILE}..."
     age-keygen -o "${SOPS_AGE_KEY_FILE}"
-    echo "NOTE: Update workloads/overlays/*/.sops.yaml with the public key above and re-encrypt secret.enc.yaml files before pushing."
+    echo "NOTE: Update workloads/*/overlays/*/.sops.yaml with the public key above and re-encrypt secret.enc.yaml files before pushing."
   fi
 }
 
