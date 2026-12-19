@@ -4,55 +4,101 @@ set -euo pipefail
 export PATH="${HOME}/.local/bin:${PATH}"
 mkdir -p "${HOME}/.local/bin"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${SCRIPT_DIR}"
+
 CLUSTER_NAME="${CLUSTER_NAME:-gitops-platform}"
-TARGET_REVISION="${TARGET_REVISION:-main}"
 SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-${HOME}/.config/sops/age/keys.txt}"
 REPO_URL="${1:-${REPO_URL:-$(git remote get-url origin 2>/dev/null || true)}}"
 
-if [[ -z "${REPO_URL}" ]]; then
-  echo "ERROR: No Git remote found. Pass repo URL as argument: ./bootstrap.sh https://github.com/<user>/ibss-platform.git"
-  exit 1
-fi
+# Pinned December 2026 CLI versions
+KIND_VERSION="v0.33.0"
+SOPS_VERSION="v3.13.3"
+AGE_VERSION="v1.4.0"
+ROLLOUTS_VERSION="v1.11.0"
 
-# Convert SSH remote to HTTPS so ArgoCD can pull public repos without SSH keys
-if [[ "${REPO_URL}" =~ ^git@github\.com:(.+)$ ]]; then
-  REPO_URL="https://github.com/${BASH_REMATCH[1]}"
-fi
+TMP_DIR="$(mktemp -d)"
+cleanup() { rm -rf "${TMP_DIR}"; }
+trap cleanup EXIT
+trap 'echo "ERROR: bootstrap.sh failed at line ${LINENO}." >&2' ERR
 
-if ! docker info >/dev/null 2>&1; then
-  echo "ERROR: Docker daemon is not running or not reachable."
-  exit 1
-fi
+die() { echo "ERROR: $*" >&2; exit 1; }
 
-if grep -q "YOUR_ORG/ibss-platform.git" infra/argocd-apps/*.yaml; then
-  echo "ERROR: infra/argocd-apps/*.yaml still contains placeholder YOUR_ORG/ibss-platform.git."
-  echo "Run: make set-repo REPO_URL=${REPO_URL} && git add infra/argocd-apps/ && git commit -m 'chore: set repo URL' && git push"
-  exit 1
-fi
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "Required command '$1' not found. Install it and re-run."
+}
+
+detect_arch() {
+  case "$(uname -m)" in
+    x86_64|amd64) echo "amd64" ;;
+    aarch64|arm64) echo "arm64" ;;
+    *) die "Unsupported CPU architecture: $(uname -m)" ;;
+  esac
+}
+
+download() {
+  local url="$1" dest="$2"
+  curl -fsSL --retry 3 --retry-delay 2 "${url}" -o "${dest}"
+}
+
+check_prereqs() {
+  for cmd in git curl docker kubectl helm terraform; do
+    require_cmd "${cmd}"
+  done
+
+  docker info >/dev/null 2>&1 || die "Docker daemon is not running or not reachable."
+
+  [[ -n "${REPO_URL}" ]] || die "No Git remote found. Usage: ./bootstrap.sh https://github.com/<user>/ibss-platform.git"
+
+  # Convert SSH remote to HTTPS so ArgoCD can pull public repos without SSH keys
+  if [[ "${REPO_URL}" =~ ^git@github\.com:(.+)$ ]]; then
+    REPO_URL="https://github.com/${BASH_REMATCH[1]}"
+  fi
+
+  if grep -q "YOUR_ORG/ibss-platform.git" infra/argocd-apps/*.yaml; then
+    die "infra/argocd-apps/*.yaml still contains YOUR_ORG placeholder. Run: make set-repo REPO_URL=${REPO_URL}"
+  fi
+}
+
+check_ports_if_new_cluster() {
+  if command -v kind >/dev/null 2>&1 && kind get clusters 2>/dev/null | grep -qx "${CLUSTER_NAME}"; then
+    return 0
+  fi
+  if command -v ss >/dev/null 2>&1; then
+    for port in 80 443; do
+      if ss -tln 2>/dev/null | grep -qE ":${port}[[:space:]]"; then
+        die "Host port ${port} is already in use (stop k3s/Traefik or other service before creating kind cluster)."
+      fi
+    done
+  fi
+}
 
 install_cli() {
+  local arch
+  arch="$(detect_arch)"
+
   if ! command -v kind >/dev/null 2>&1; then
-    echo "Installing kind..."
-    curl -fsSL https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64 -o "${HOME}/.local/bin/kind"
+    echo "Installing kind ${KIND_VERSION} (${arch})..."
+    download "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-${arch}" "${HOME}/.local/bin/kind"
     chmod +x "${HOME}/.local/bin/kind"
   fi
 
   if ! command -v sops >/dev/null 2>&1; then
-    echo "Installing sops..."
-    curl -fsSL https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64 -o "${HOME}/.local/bin/sops"
+    echo "Installing sops ${SOPS_VERSION} (${arch})..."
+    download "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.${arch}" "${HOME}/.local/bin/sops"
     chmod +x "${HOME}/.local/bin/sops"
   fi
 
   if ! command -v age-keygen >/dev/null 2>&1; then
-    echo "Installing age..."
-    curl -fsSL https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz | tar -xz -C /tmp
-    mv /tmp/age/age /tmp/age/age-keygen "${HOME}/.local/bin/"
-    rm -rf /tmp/age
+    echo "Installing age ${AGE_VERSION} (${arch})..."
+    download "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-${arch}.tar.gz" "${TMP_DIR}/age.tar.gz"
+    tar -xzf "${TMP_DIR}/age.tar.gz" -C "${TMP_DIR}"
+    mv "${TMP_DIR}/age/age" "${TMP_DIR}/age/age-keygen" "${HOME}/.local/bin/"
   fi
 
   if ! command -v kubectl-argo-rollouts >/dev/null 2>&1; then
-    echo "Installing kubectl-argo-rollouts..."
-    curl -fsSL https://github.com/argoproj/argo-rollouts/releases/download/v1.11.0/kubectl-argo-rollouts-linux-amd64 -o "${HOME}/.local/bin/kubectl-argo-rollouts"
+    echo "Installing kubectl-argo-rollouts ${ROLLOUTS_VERSION} (${arch})..."
+    download "https://github.com/argoproj/argo-rollouts/releases/download/${ROLLOUTS_VERSION}/kubectl-argo-rollouts-linux-${arch}" "${HOME}/.local/bin/kubectl-argo-rollouts"
     chmod +x "${HOME}/.local/bin/kubectl-argo-rollouts"
   fi
 }
@@ -86,21 +132,26 @@ build_and_load_images() {
   done
 }
 
+check_prereqs
 install_cli
+check_ports_if_new_cluster
 ensure_age_key
 
 echo "Provisioning Layer-0 infrastructure with Terraform..."
 terraform -chdir=terraform/stacks/platform init
 terraform -chdir=terraform/stacks/platform apply -auto-approve \
   -var-file=../../envs/local/terraform.tfvars \
-  -var="repo_url=${REPO_URL}"
+  -var="cluster_name=${CLUSTER_NAME}" \
+  -var="repo_url=${REPO_URL}" \
+  -var="sops_age_key_file=${SOPS_AGE_KEY_FILE}"
 
 build_and_load_images
 
 echo "Waiting for ArgoCD server..."
 kubectl -n argocd rollout status deployment/argocd-server --timeout=300s
 
-ADMIN_PASS=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)
+ADMIN_PASS="$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true)"
+[[ -n "${ADMIN_PASS}" ]] || ADMIN_PASS="(already rotated or removed)"
 
 cat <<EOF
 
