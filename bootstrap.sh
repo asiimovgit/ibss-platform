@@ -82,10 +82,7 @@ echo "Provisioning Layer-0 infrastructure with Terraform..."
 terraform -chdir=terraform/stacks/platform init
 terraform -chdir=terraform/stacks/platform apply -auto-approve \
   -var-file=../../envs/local/terraform.tfvars \
-  -var="cluster_name=${CLUSTER_NAME}" \
-  -var="repo_url=${REPO_URL}" \
-  -var="target_revision=${TARGET_REVISION}" \
-  -var="sops_age_key_file=${SOPS_AGE_KEY_FILE}"
+  -var="repo_url=${REPO_URL}"
 
 build_and_load_images
 

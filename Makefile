@@ -22,7 +22,7 @@ bootstrap: ## Provision kind, Calico, ArgoCD+KSOPS, Istio, Rollouts, and demo wo
 	./bootstrap.sh $(REPO_URL)
 
 destroy: ## Destroy kind cluster and Terraform-managed Layer-0 stack
-	terraform -chdir=$(TF_STACK) destroy -auto-approve -var-file=$(TF_VARS) -var="cluster_name=$(CLUSTER_NAME)" -var="repo_url=https://github.com/placeholder/repo.git"
+	terraform -chdir=$(TF_STACK) destroy -auto-approve -var-file=$(TF_VARS)
 
 ##@ Observe & Debug
 status: ## Show ArgoCD apps, Rollouts, and Istio Gateway status

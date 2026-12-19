@@ -1,7 +1,18 @@
-cluster_name         = "gitops-platform"
-worker_count         = 2
-pod_subnet           = "192.168.0.0/16"
-calico_version       = "v3.29.1"
+# Cluster (modules/kubernetes)
+cluster_name    = "gitops-platform"
+worker_count    = 2
+pod_subnet      = "192.168.0.0/16"
+http_node_port  = 30080
+https_node_port = 30443
+
+# CNI (modules/cni)
+calico_version = "v3.29.1"
+
+# GitOps Engine (modules/argocd)
+argocd_namespace     = "argocd"
 argocd_chart_version = "7.7.16"
+ksops_image          = "viaductoss/ksops:v4.3.2"
+repo_url             = "https://github.com/asiimovgit/ibss-platform.git"
 target_revision      = "main"
+root_app_path        = "infra/argocd-apps"
 sops_age_key_file    = "~/.config/sops/age/keys.txt"
