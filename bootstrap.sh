@@ -14,6 +14,17 @@ if [[ -z "${REPO_URL}" ]]; then
   exit 1
 fi
 
+if ! docker info >/dev/null 2>&1; then
+  echo "ERROR: Docker daemon is not running or not reachable."
+  exit 1
+fi
+
+if grep -q "YOUR_ORG/ibss-platform.git" infra/argocd-apps/*.yaml; then
+  echo "ERROR: infra/argocd-apps/*.yaml still contains placeholder YOUR_ORG/ibss-platform.git."
+  echo "Run: make set-repo REPO_URL=${REPO_URL} && git add infra/argocd-apps/ && git commit -m 'chore: set repo URL' && git push"
+  exit 1
+fi
+
 install_cli() {
   if ! command -v kind >/dev/null 2>&1; then
     echo "Installing kind..."
@@ -81,10 +92,11 @@ ADMIN_PASS=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpat
 cat <<EOF
 
 Bootstrap complete!
-- ArgoCD UI: kubectl -n argocd port-forward svc/argocd-server 8080:80
-  Username: admin
-  Password: ${ADMIN_PASS}
-- Check apps: kubectl get applications -n argocd
-- Dev endpoint:  curl -H "Host: dev.demo.local" http://localhost/
-- Prod endpoint: curl -H "Host: prod.demo.local" http://localhost/
+- ArgoCD UI:     make ui  (Username: admin, Password: ${ADMIN_PASS})
+- Cluster state: make status
+- Dev endpoint:  make demo-dev
+- Prod endpoint: make demo-prod
+- Drift demo:    make demo-drift
+- Traffic loop:  make demo-traffic
+- Tear down:     make destroy
 EOF

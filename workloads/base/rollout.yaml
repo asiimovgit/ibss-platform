@@ -23,7 +23,7 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
-        runAsUser: 100
+        runAsUser: 10001
       containers:
         - name: demo-app
           image: demo-app:v1

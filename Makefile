@@ -1,0 +1,60 @@
+.DEFAULT_GOAL := help
+
+CLUSTER_NAME ?= gitops-platform
+TF_STACK     := terraform/stacks/platform
+TF_VARS      := ../../envs/local/terraform.tfvars
+
+.PHONY: help set-repo bootstrap status ui test validate demo-dev demo-prod demo-traffic demo-drift destroy
+
+help: ## Show available commands
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+
+set-repo: ## Set GitHub repoURL across infra/argocd-apps (usage: make set-repo REPO_URL=https://github.com/user/repo.git)
+	@test -n "$(REPO_URL)" || (echo "ERROR: pass REPO_URL=https://github.com/<user>/ibss-platform.git" && exit 1)
+	@sed -i 's|https://github.com/YOUR_ORG/ibss-platform.git|$(REPO_URL)|g' infra/argocd-apps/*.yaml
+	@echo "Updated infra/argocd-apps/*.yaml -> $(REPO_URL)"
+
+bootstrap: ## Provision kind, Calico, ArgoCD+KSOPS, Istio, Rollouts, and demo workloads
+	./bootstrap.sh $(REPO_URL)
+
+status: ## Show ArgoCD apps, Rollouts, and Istio Gateway status
+	kubectl get applications -n argocd
+	kubectl get rollout -A
+	kubectl get gateway -n istio-system
+
+ui: ## Print ArgoCD admin password and port-forward UI to http://localhost:8080
+	@echo "Username: admin"
+	@echo -n "Password: " && kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo
+	kubectl -n argocd port-forward svc/argocd-server 8080:80
+
+test: ## Run Python unit tests
+	python3 -m unittest discover -s app -p "test_*.py" -v
+
+validate: ## Validate Terraform, Kustomize manifests, and confirm no plaintext Secrets in Git
+	terraform -chdir=$(TF_STACK) validate
+	@for d in infra/argocd-apps infra/istio infra/monitoring; do \
+		kubectl kustomize "$$d" > /dev/null && echo "OK: $$d"; \
+	done
+	@! (grep -rn "kind: Secret" workloads/ infra/ | grep -v "secret.enc.yaml") && echo "OK: zero plaintext Secrets"
+	bash -n bootstrap.sh
+
+demo-dev: ## Curl dev endpoint via Istio Gateway
+	curl -sS -H "Host: dev.demo.local" http://localhost/ && echo
+
+demo-prod: ## Curl prod endpoint via Istio Gateway
+	curl -sS -H "Host: prod.demo.local" http://localhost/ && echo
+
+demo-traffic: ## Send 60 requests to prod (for canary & bonus auto-rollback demo)
+	@for i in $$(seq 1 60); do \
+		printf "#%02d " "$$i"; \
+		curl -sS -w " [http=%{http_code}]\n" -H "Host: prod.demo.local" http://localhost/; \
+		sleep 0.5; \
+	done
+
+demo-drift: ## Manually scale prod Rollout to 5 to trigger ArgoCD self-healing
+	kubectl scale rollout demo-app -n prod --replicas=5
+	@echo "Scaled to 5. Watch ArgoCD revert to 2:"
+	kubectl get rollout demo-app -n prod --watch
+
+destroy: ## Destroy kind cluster and Terraform-managed Layer-0 stack
+	terraform -chdir=$(TF_STACK) destroy -auto-approve -var-file=$(TF_VARS) -var="cluster_name=$(CLUSTER_NAME)" -var="repo_url=https://github.com/placeholder/repo.git"

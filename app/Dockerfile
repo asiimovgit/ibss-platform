@@ -2,9 +2,10 @@ FROM python:3.12-alpine
 
 ARG APP_VERSION=v1
 ENV APP_VERSION=${APP_VERSION} \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+RUN addgroup -S -g 10001 appgroup && adduser -S -u 10001 -G appgroup appuser
 
 WORKDIR /app
 COPY server.py /app/server.py

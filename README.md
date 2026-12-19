@@ -33,9 +33,27 @@ flowchart LR
 `docker`, `kubectl`, `helm`, and `terraform` are used on the host. `./bootstrap.sh` automatically installs `kind`, `sops`, `age`, and `kubectl-argo-rollouts` into `~/.local/bin` if missing.
 
 ```bash
-chmod +x bootstrap.sh
-./bootstrap.sh https://github.com/<your-user>/ibss-platform.git
+# 1. Point all child ArgoCD apps at your GitHub repository and push
+make set-repo REPO_URL=https://github.com/<your-user>/ibss-platform.git
+git add infra/argocd-apps/ && git commit -m "chore: set repo URL" && git push -u origin main
+
+# 2. Provision kind, Calico, ArgoCD+KSOPS, Istio Gateway API, Rollouts, Prometheus, and workloads
+make bootstrap
 ```
+
+## Quick Commands (`Makefile`)
+
+| Command | Purpose |
+|---|---|
+| `make help` | List all available targets |
+| `make status` | Show ArgoCD apps, `dev`/`prod` Rollouts, and Istio Gateway |
+| `make ui` | Print ArgoCD admin password and port-forward UI to `localhost:8080` |
+| `make test` | Run Python unit tests |
+| `make validate` | Validate Terraform, Kustomize, `bootstrap.sh`, and zero plaintext Secrets |
+| `make demo-dev` / `make demo-prod` | Curl `dev.demo.local` / `prod.demo.local` via Istio Gateway |
+| `make demo-traffic` | Send 60 requests to `prod` for canary / auto-rollback demo |
+| `make demo-drift` | Scale `prod` Rollout to 5 and watch ArgoCD self-heal back to 2 |
+| `make destroy` | Tear down `kind` cluster and Terraform Layer-0 stack |
 
 ## 15-Minute Live Demo Runbook
 
