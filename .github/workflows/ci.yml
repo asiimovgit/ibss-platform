@@ -13,7 +13,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.15"
 
       - name: Run Python unit tests
         run: python3 -m unittest discover -s app -p "test_*.py" -v

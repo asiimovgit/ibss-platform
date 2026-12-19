@@ -1,4 +1,4 @@
-FROM python:3.12-alpine
+FROM python:3.15-alpine
 
 ARG APP_VERSION=v1
 ENV APP_VERSION=${APP_VERSION} \
