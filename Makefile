@@ -4,7 +4,7 @@ CLUSTER_NAME ?= gitops-platform
 TF_STACK     := terraform/stacks/platform
 TF_VARS      := ../../envs/local/terraform.tfvars
 
-.PHONY: help set-repo bootstrap status ui rollout-watch logs test validate demo-dev demo-prod demo-traffic demo-drift destroy
+.PHONY: help set-repo bootstrap status ui rollout-watch logs secret-edit secret-set secret-view test validate demo-dev demo-prod demo-traffic demo-drift destroy
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -32,6 +32,17 @@ rollout-watch: ## Watch prod Argo Rollout canary progression live
 
 logs: ## Tail prod demo-app pod logs
 	kubectl logs -n prod -l app=demo-app --tail=50 -f
+
+secret-edit: ## Open SOPS-encrypted secret in editor (auto re-encrypts on save)
+	sops workloads/base/secret.enc.yaml
+
+secret-set: ## Set/update a secret key (usage: make secret-set KEY=API_KEY VALUE=my-secret)
+	@test -n "$(KEY)" -a -n "$(VALUE)" || (echo "ERROR: usage: make secret-set KEY=API_KEY VALUE=my-secret" && exit 1)
+	sops --set '["stringData"]["$(KEY)"] "$(VALUE)"' workloads/base/secret.enc.yaml
+	@echo "Updated $(KEY) in workloads/base/secret.enc.yaml (encrypted). Bump secret-rev in workloads/base/rollout.yaml and push."
+
+secret-view: ## Decrypt and display SOPS secret locally (never commit output)
+	sops -d workloads/base/secret.enc.yaml
 
 test: ## Run Python unit tests
 	python3 -m unittest discover -s app -p "test_*.py" -v
