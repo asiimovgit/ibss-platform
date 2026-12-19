@@ -33,7 +33,7 @@ fi
 install_cli() {
   if ! command -v kind >/dev/null 2>&1; then
     echo "Installing kind..."
-    curl -fsSL https://kind.sigs.k8s.io/dl/v0.26.0/kind-linux-amd64 -o "${HOME}/.local/bin/kind"
+    curl -fsSL https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64 -o "${HOME}/.local/bin/kind"
     chmod +x "${HOME}/.local/bin/kind"
   fi
 
@@ -45,7 +45,7 @@ install_cli() {
 
   if ! command -v age-keygen >/dev/null 2>&1; then
     echo "Installing age..."
-    curl -fsSL https://github.com/FiloSottile/age/releases/download/v1.2.1/age-v1.2.1-linux-amd64.tar.gz | tar -xz -C /tmp
+    curl -fsSL https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz | tar -xz -C /tmp
     mv /tmp/age/age /tmp/age/age-keygen "${HOME}/.local/bin/"
     rm -rf /tmp/age
   fi
