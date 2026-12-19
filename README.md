@@ -7,18 +7,19 @@ Production-grade local Kubernetes GitOps, Multi-Tenant Security, and Progressive
 - **Layered IaC + GitOps Separation**:
   - **Layer 0 (`terraform/`)**: Modular Terraform (`modules/{kubernetes,cni,argocd}`, `stacks/platform`, `envs/local/terraform.tfvars`, `charts/root-app`) provisions `kind`, Calico CNI, `sops-age` secret, ArgoCD + KSOPS, and root `Application`.
   - **Layer 1 (`infra/`)**: ArgoCD App-of-Apps manages Gateway API CRDs, Istio, shared Gateway, Argo Rollouts (+ Gateway API plugin & RBAC), Prometheus, and tenant namespace guardrails.
-  - **Layer 2 (`workloads/`)**: Multi-app Kustomize layout (`workloads/<app>/overlays/<env>/`) auto-discovered by an ArgoCD `ApplicationSet` (Git directory generator).
+  - **Layer 2 (`workloads/`)**: One shared Helm chart (`workloads/charts/app`) deployed per app × env by a matrix `ApplicationSet` (app list × env/region list). Each Application combines three sources: the chart, per-env values (`workloads/apps/<app>/values-<env>.yaml`), and the KSOPS-decrypted secret (`workloads/apps/<app>/secrets/<env>/`).
 - **Zero-Trust Multi-Tenancy**:
   - ArgoCD `AppProject` isolation (`platform` vs `workloads`) with `clusterResourceWhitelist: []` and `namespaceResourceBlacklist` protecting `ResourceQuota` / `LimitRange`.
   - Tenant namespaces (`dev`, `staging`, `prod`) enforce **Pod Security Standards `restricted`**, `ResourceQuota`, and `LimitRange`.
   - Calico CNI enforces `default-deny-ingress` `NetworkPolicy` allowing only `istio-system` and `monitoring` namespaces.
-  - Hardened pods: non-root UID `10001`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault`, explicit `requests`/`limits`, and prod `PodDisruptionBudget`.
+  - Hardened pods: non-root UID `10001`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault`, explicit `requests`/`limits`, and prod `PodDisruptionBudget` + `HorizontalPodAutoscaler` (2–6 replicas; the Rollout omits `replicas` so ArgoCD self-heal doesn't fight the HPA).
 - **Per-App, Per-Environment Secret Management**:
-  - Zero plaintext Kubernetes `Secret`s in Git — every `workloads/<app>/overlays/<env>/` holds its own `.sops.yaml`, `ksops-generator.yaml`, and `secret.enc.yaml` (`AES256_GCM` + `age`).
-  - ArgoCD `repo-server` decrypts secrets in memory using distroless KSOPS (`v4.5.1`).
+  - Zero plaintext Kubernetes `Secret`s in Git — every `workloads/apps/<app>/secrets/<env>/` holds its own `.sops.yaml`, `ksops-generator.yaml`, `kustomization.yaml`, and `secret.enc.yaml` (`AES256_GCM` + `age`).
+  - ArgoCD `repo-server` decrypts secrets in memory using distroless KSOPS (`v4.5.1`) and applies `<app>-secret`.
+  - **Hot reload, no restart**: the Secret is mounted read-only at `/etc/secrets` (tmpfs, not env vars). The kubelet refreshes the files in running pods (~1 min) and the app re-reads them per request.
 - **Progressive Delivery & Metrics-Driven Rollback**:
   - Centralized Istio Gateway API (`Gateway` in `istio-system`, `HTTPRoute`s in `dev`/`prod`).
-  - Automated canary traffic splitting via Argo Rollouts (`20% -> 30s -> Analysis -> 50% -> 30s -> 100%` in `prod`).
+  - Automated canary traffic splitting via Argo Rollouts (`20% -> 30s -> Analysis -> 50% -> 30s -> 100%` in `prod`, `50% -> 10s -> 100%` in `dev`). Steps live in each env's values file.
   - Prometheus `AnalysisTemplate` (`<app>-error-rate`, prod canary step) uses idle-safe PromQL (`or vector(0)`) and automatically aborts/reverts if 5xx error ratio exceeds 5%.
 - **Fast Declarative Reconciliation & Unified Control Plane**:
   - ArgoCD `timeout.reconciliation: "15s"`, `selfHeal: true`, `prune: true`, `SkipDryRunOnMissingResource=true`, and retry backoff.
@@ -33,7 +34,7 @@ flowchart LR
   Git["GitHub Repo (main)"] -->|"Polls every 15s"| Argo
 
   Argo -->|"App-of-Apps (platform)"| Infra["Gateway API + Istio + Rollouts + Prometheus + Tenants"]
-  Argo -->|"ApplicationSet (workloads)"| Apps["workloads/*/overlays/*"]
+  Argo -->|"ApplicationSet (workloads)"| Apps["charts/app + apps/*/values-env + secrets/env"]
 
   Client["Client / curl localhost:80"] --> GW["Istio Gateway (NodePort 30080)"]
   GW -->|"HTTPRoute Weighted Split"| Stable["py-app-stable"]
@@ -54,9 +55,10 @@ sequenceDiagram
   participant Istio as Istio HTTPRoute
   participant Prom as Prometheus
 
-  Dev->>Git: make secret-rotate / make promote + git push
+  Dev->>Git: make promote / make secret-set + git push
   Argo->>Git: Poll (15s) & fetch manifests
   Argo->>Argo: KSOPS decrypts secret.enc.yaml in memory
+  Note over Argo: Secret-only change: Secret updated in place,<br/>kubelet refreshes /etc/secrets in running pods (no new revision)
   Argo->>Rollout: Apply new Rollout revision
   Rollout->>Istio: Shift 20% traffic to canary
   Prom->>Rollout: Scrape /metrics -> evaluate error-rate (5xx <= 5%)
@@ -114,9 +116,9 @@ sequenceDiagram
 |---|---|---|
 | **Layer-0 vs Layer-1+ Split** | Terraform (cluster + ArgoCD) + ArgoCD (add-ons + apps) | Keeps cluster state clean while ArgoCD continuously self-heals everything inside. |
 | **CNI** | Calico (`disable_default_cni = true`) | Default `kindnet` ignores `NetworkPolicy`. Calico enforces zero-trust pod isolation. |
-| **Secrets** | SOPS + `age` + KSOPS (per app/env `.sops.yaml`) | Cluster-agnostic, Git-native, zero extra secret-sync controllers; ready for AWS/GCP KMS. |
+| **Secrets** | SOPS + `age` + KSOPS (per app/env `.sops.yaml`), mounted as a volume | Cluster-agnostic, Git-native, zero extra secret-sync controllers; rotations reach running pods without restarts; ready for AWS/GCP KMS. |
 | **Traffic Routing** | Istio + Kubernetes Gateway API (`HTTPRoute`) | Standard successor to `Ingress` with platform-owned Gateway and team-owned routes. |
-| **Multi-App / Multi-Env** | `ApplicationSet` on `workloads/*/overlays/*` | Scales without env Git branches or hand-written ArgoCD YAML per environment. |
+| **Multi-App / Multi-Env** | Shared Helm chart + matrix `ApplicationSet` (apps × envs) with per-env values files | One chart for every app, no env Git branches, no hand-written ArgoCD YAML per environment; per-env differences are a small values file. |
 
 ## Quick Start
 
@@ -176,6 +178,12 @@ Run `make` (or `make help`) for the full list:
    make demo-traffic  # Prometheus detects >5% 5xx -> Argo Rollouts auto-aborts to stable
    ```
 
+## Adding an App or Environment
+
+1. **App**: add an entry (`name`, `image`, `port`, `hostPrefix`) to the app list in `infra/argocd-apps/workloads-appset.yaml`, then create `workloads/apps/<app>/values-<env>.yaml` and `workloads/apps/<app>/secrets/<env>/` (copy from `py-app`) for every env.
+2. **Env/region**: add an entry (`region`, `env`, `namespace`, `server`) to the env list, then add `values-<env>.yaml` and `secrets/<env>/` for every app.
+3. Read new secret keys in the app with `read_secret("KEY")` (file in `/etc/secrets`, env fallback for local runs).
+
 ## Managing Secrets & Multiple Recipients (`age`)
 
 Never share private keys (`~/.config/sops/age/keys.txt`). Each teammate generates their own `age` keypair (`age-keygen`) and sends only their **public key** (`age1...`). Add it as another recipient in that app/env's `.sops.yaml`:
@@ -206,6 +214,8 @@ To offboard someone, remove their public key from `.sops.yaml`, re-run `sops upd
 | `localhost:80` unreachable | `kubectl get gateway,svc -n istio-system` (confirm `main-gateway` is `Programmed`) |
 | `kind` fails to bind ports `80`/`443` | Ensure no other local cluster (e.g. `k3s`/Traefik) is running on `80`/`443` |
 | Inspect Prometheus metrics | `make prom-ui` -> `http://localhost:9090` |
+| Secret change not visible in app | Wait ~1–2 min for kubelet sync; check `kubectl exec -n <env> <pod> -- ls /etc/secrets`. Manual `kubectl edit secret` is reverted by ArgoCD self-heal — change it in Git |
+| Prod canary `Degraded` after auto-abort | Expected: Argo Rollouts doesn't self-heal an abort. Fix the tag/fault in Git (`make promote` / `make fault RATE=0`) and push |
 
 ## Production Scaling Roadmap
 
@@ -213,4 +223,4 @@ For 20+ microservices in cloud production (EKS/GKE/AKS):
 - **Separate cryptographic keys per tenant/env**: Replace shared local `age` key with per-env AWS/GCP KMS keys inside each `.sops.yaml`.
 - **Per-team ArgoCD SSO + `AppProject`s**: Split `workloads` project per team with OIDC group bindings.
 - **Automated image promotion**: Replace local `kind`/`ctr` loading with GHCR/ECR + ArgoCD Image Updater.
-- **Observability & HA**: Add `metrics-server`, Prometheus PVC storage, HA `argocd-repo-server`, and `LoadBalancer` Gateway service.
+- **Observability & HA**: Add Prometheus PVC storage, HA `argocd-repo-server`, and `LoadBalancer` Gateway service.
