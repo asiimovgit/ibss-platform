@@ -11,7 +11,6 @@ CLUSTER_NAME="${CLUSTER_NAME:-gitops-platform}"
 SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-${HOME}/.config/sops/age/keys.txt}"
 REPO_URL="${1:-${REPO_URL:-$(git remote get-url origin 2>/dev/null || true)}}"
 
-# Pinned December 2026 CLI versions
 KIND_VERSION="v0.33.0"
 SOPS_VERSION="v3.13.3"
 AGE_VERSION="v1.4.0"
@@ -50,7 +49,6 @@ check_prereqs() {
 
   [[ -n "${REPO_URL}" ]] || die "No Git remote found. Usage: ./bootstrap.sh https://github.com/<user>/ibss-platform.git"
 
-  # Convert SSH remote to HTTPS so ArgoCD can pull public repos without SSH keys
   if [[ "${REPO_URL}" =~ ^git@github\.com:(.+)$ ]]; then
     REPO_URL="https://github.com/${BASH_REMATCH[1]}"
   fi
