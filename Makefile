@@ -82,6 +82,7 @@ argocd-pass: ## Print ArgoCD admin password
 	@kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo
 
 ui: argocd-pass ## Print ArgoCD credentials and port-forward UI to http://localhost:8080
+	@pkill -f "port-forward svc/argocd-server 8080:80" 2>/dev/null || true
 	kubectl -n argocd port-forward svc/argocd-server 8080:80
 
 prom-ui: ## Port-forward Prometheus UI to http://localhost:9090
