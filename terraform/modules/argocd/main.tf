@@ -34,6 +34,7 @@ resource "helm_release" "argocd" {
         }
         cm = {
           "kustomize.buildOptions" = "--enable-alpha-plugins --enable-exec"
+          "timeout.reconciliation" = "15s"
         }
       }
       repoServer = {
