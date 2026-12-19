@@ -8,5 +8,4 @@ resources:
   - istio-gateway.yaml
   - argo-rollouts.yaml
   - monitoring.yaml
-  - demo-app-dev.yaml
-  - demo-app-prod.yaml
+  - demo-app-appset.yaml
