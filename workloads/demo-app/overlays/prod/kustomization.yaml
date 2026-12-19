@@ -9,6 +9,7 @@ generators:
 resources:
   - ../../base
   - pdb.yaml
+  - hpa.yaml
 
 patches:
   - target:
