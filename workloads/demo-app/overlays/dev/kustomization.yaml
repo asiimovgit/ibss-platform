@@ -22,7 +22,7 @@ patches:
         value: dev
       - op: replace
         path: /spec/template/metadata/annotations/secret-rev
-        value: "1"
+        value: "2"
       - op: replace
         path: /spec/template/spec/containers/0/image
         value: demo-app:v1
