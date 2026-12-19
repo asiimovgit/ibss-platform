@@ -2,6 +2,7 @@ import hashlib
 import http.client
 import json
 import os
+import tempfile
 import threading
 import unittest
 
@@ -44,6 +45,20 @@ class TestDemoServer(unittest.TestCase):
         self.assertEqual(data["secret_checksum"], expected_checksum)
         self.assertNotIn("super-secret-value", body)
         self.assertIn("pod", data)
+
+    def test_secret_file_overrides_env_and_reloads_without_restart(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["SECRETS_DIR"] = d
+            try:
+                path = os.path.join(d, "APP_SECRET")
+                for value in ("from-file-v1", "from-file-v2"):
+                    with open(path, "w") as f:
+                        f.write(value)
+                    _, body = self._get("/")
+                    expected = hashlib.sha256(value.encode()).hexdigest()[:12]
+                    self.assertEqual(json.loads(body)["secret_checksum"], expected)
+            finally:
+                del os.environ["SECRETS_DIR"]
 
     def test_healthz_returns_200(self):
         status, body = self._get("/healthz")

@@ -131,7 +131,7 @@ secret-set: ## Set/update a secret key (ENV=dev|prod KEY=API_KEY VALUE=my-secret
 	@sops --set '["stringData"]["$(KEY)"] "$(VALUE)"' "$(SECRET_FILE)"
 	@echo "Updated $(KEY) in $(SECRET_FILE) (encrypted)."
 
-secret-rotate: secret-set ## Set env secret key AND bump secret-rev for that ENV only
+secret-rotate: secret-set ## Set env secret key AND bump secretRev to force a restart (secret-set alone hot-reloads)
 	@REV=$$(sed -n 's/^secretRev: *"\{0,1\}\([0-9]*\).*/\1/p' "$(OVERLAY_FILE)"); \
 	test -n "$$REV" || { echo "ERROR: could not find secretRev in $(OVERLAY_FILE)"; exit 1; }; \
 	NEXT=$$((REV + 1)); \

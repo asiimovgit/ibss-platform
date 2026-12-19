@@ -30,6 +30,11 @@ spec:
         runAsUser: 10001
         seccompProfile:
           type: RuntimeDefault
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ .Values.name }}-secret
+            optional: true
       containers:
         - name: {{ .Values.name }}
           image: "{{ .Values.image }}:{{ .Values.tag }}"
@@ -44,10 +49,11 @@ spec:
               value: {{ .Values.region | quote }}
             - name: SIMULATE_ERROR_RATE
               value: {{ .Values.simulateErrorRate | quote }}
-          envFrom:
-            - secretRef:
-                name: {{ .Values.name }}-secret
-                optional: true
+          # Mounted as files (not env) so Secret updates reach running pods; no subPath, it would stop updates.
+          volumeMounts:
+            - name: secrets
+              mountPath: /etc/secrets
+              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

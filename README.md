@@ -159,9 +159,10 @@ Run `make` (or `make help`) for the full list:
    ```
 3. **Per-Env Secret Rotation**:
    ```bash
-   make secret-rotate APP=py-app ENV=prod KEY=APP_SECRET VALUE=rotated-v2
+   make secret-set APP=py-app ENV=prod KEY=APP_SECRET VALUE=rotated-v2
    git add workloads/ && git commit -m "chore(prod): rotate APP_SECRET" && git push
-   make demo-prod   # secret_checksum updates; dev stays unchanged
+   make demo-prod   # secret_checksum updates in ~1-2 min, no pod restart (Secret is a volume at /etc/secrets); dev stays unchanged
+   # make secret-rotate does the same plus a secretRev bump to force a rolling restart
    ```
 4. **Drift Detection & Self-Healing**:
    ```bash
@@ -212,5 +213,4 @@ For 20+ microservices in cloud production (EKS/GKE/AKS):
 - **Separate cryptographic keys per tenant/env**: Replace shared local `age` key with per-env AWS/GCP KMS keys inside each `.sops.yaml`.
 - **Per-team ArgoCD SSO + `AppProject`s**: Split `workloads` project per team with OIDC group bindings.
 - **Automated image promotion**: Replace local `kind`/`ctr` loading with GHCR/ECR + ArgoCD Image Updater.
-- **Zero-touch secret reload**: Add Stakater Reloader to remove `secret-rev` bumps.
 - **Observability & HA**: Add `metrics-server`, Prometheus PVC storage, HA `argocd-repo-server`, and `LoadBalancer` Gateway service.

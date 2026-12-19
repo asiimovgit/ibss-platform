@@ -30,6 +30,15 @@ class Metrics:
             return "\n".join(lines) + "\n"
 
 
+def read_secret(name: str) -> str:
+    """Read a secret from the mounted volume on every call, so kubelet updates apply without a restart."""
+    try:
+        with open(os.path.join(os.getenv("SECRETS_DIR", "/etc/secrets"), name)) as f:
+            return f.read()
+    except OSError:
+        return os.getenv(name, "unset")
+
+
 def make_handler(metrics: Metrics):
     class DemoHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args) -> None:
@@ -68,7 +77,7 @@ def make_handler(metrics: Metrics):
                 self._send(500, "application/json", json.dumps({"error": "canary fault injection"}))
                 return
 
-            secret = os.getenv("APP_SECRET", "unset")
+            secret = read_secret("APP_SECRET")
             checksum = hashlib.sha256(secret.encode("utf-8")).hexdigest()[:12]
             payload = {
                 "version": os.getenv("APP_VERSION", "v1"),
