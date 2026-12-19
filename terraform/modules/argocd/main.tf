@@ -1,13 +1,13 @@
-resource "kubernetes_namespace" "argocd" {
+resource "kubernetes_namespace_v1" "argocd" {
   metadata {
     name = var.namespace
   }
 }
 
-resource "kubernetes_secret" "sops_age" {
+resource "kubernetes_secret_v1" "sops_age" {
   metadata {
     name      = "sops-age"
-    namespace = kubernetes_namespace.argocd.metadata[0].name
+    namespace = kubernetes_namespace_v1.argocd.metadata[0].name
   }
 
   data = {
@@ -22,7 +22,7 @@ resource "helm_release" "argocd" {
   repository = "https://argoproj.github.io/argo-helm"
   chart      = "argo-cd"
   version    = var.argocd_chart_version
-  namespace  = kubernetes_namespace.argocd.metadata[0].name
+  namespace  = kubernetes_namespace_v1.argocd.metadata[0].name
   wait       = true
   timeout    = 600
 
@@ -55,7 +55,7 @@ resource "helm_release" "argocd" {
           {
             name = "sops-age"
             secret = {
-              secretName = kubernetes_secret.sops_age.metadata[0].name
+              secretName = kubernetes_secret_v1.sops_age.metadata[0].name
             }
           }
         ]
@@ -89,29 +89,29 @@ resource "helm_release" "argocd" {
     })
   ]
 
-  depends_on = [kubernetes_secret.sops_age]
+  depends_on = [kubernetes_secret_v1.sops_age]
 }
 
 resource "helm_release" "root_app" {
   name      = "argocd-root-app"
   chart     = "${path.module}/charts/root-app"
-  namespace = kubernetes_namespace.argocd.metadata[0].name
+  namespace = kubernetes_namespace_v1.argocd.metadata[0].name
   wait      = false
 
-  set {
-    name  = "repoURL"
-    value = var.repo_url
-  }
-
-  set {
-    name  = "targetRevision"
-    value = var.target_revision
-  }
-
-  set {
-    name  = "path"
-    value = var.root_app_path
-  }
+  set = [
+    {
+      name  = "repoURL"
+      value = var.repo_url
+    },
+    {
+      name  = "targetRevision"
+      value = var.target_revision
+    },
+    {
+      name  = "path"
+      value = var.root_app_path
+    }
+  ]
 
   depends_on = [helm_release.argocd]
 }
