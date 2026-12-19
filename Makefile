@@ -33,7 +33,12 @@ images: ## Rebuild and load demo-app:v1, v2, v2-bad into kind cluster
 	@for tag in v1 v2 v2-bad; do \
 		echo "Building demo-app:$$tag..."; \
 		docker build --build-arg "APP_VERSION=$$tag" -t "demo-app:$$tag" app/; \
-		kind load docker-image "demo-app:$$tag" --name "$(CLUSTER_NAME)"; \
+		if ! kind load docker-image "demo-app:$$tag" --name "$(CLUSTER_NAME)" 2>/dev/null; then \
+			echo "Importing demo-app:$$tag via ctr..."; \
+			for node in $$(kind get nodes --name "$(CLUSTER_NAME)"); do \
+				docker save "demo-app:$$tag" | docker exec -i "$$node" ctr --namespace=k8s.io images import - >/dev/null; \
+			done; \
+		fi; \
 	done
 
 tf-init: ## Initialize Terraform stack providers and modules

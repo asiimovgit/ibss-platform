@@ -66,12 +66,23 @@ ensure_age_key() {
   fi
 }
 
+load_image_into_kind() {
+  local image="$1"
+  if kind load docker-image "${image}" --name "${CLUSTER_NAME}" 2>/dev/null; then
+    return 0
+  fi
+  echo "kind load failed (containerd snapshotter mismatch); importing via ctr..."
+  for node in $(kind get nodes --name "${CLUSTER_NAME}"); do
+    docker save "${image}" | docker exec -i "${node}" ctr --namespace=k8s.io images import - >/dev/null
+  done
+}
+
 build_and_load_images() {
   for tag in v1 v2 v2-bad; do
     echo "Building demo-app:${tag}..."
     docker build --build-arg "APP_VERSION=${tag}" -t "demo-app:${tag}" app/
     echo "Loading demo-app:${tag} into kind cluster ${CLUSTER_NAME}..."
-    kind load docker-image "demo-app:${tag}" --name "${CLUSTER_NAME}"
+    load_image_into_kind "demo-app:${tag}"
   done
 }
 
