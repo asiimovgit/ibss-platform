@@ -1,6 +1,6 @@
 resource "kind_cluster" "platform" {
   name           = var.cluster_name
-  wait_for_ready = true
+  wait_for_ready = false
 
   kind_config {
     kind        = "Cluster"
