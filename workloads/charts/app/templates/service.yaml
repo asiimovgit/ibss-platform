@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.name }}-stable
+  labels:
+    app: {{ .Values.name }}
+spec:
+  selector:
+    app: {{ .Values.name }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: {{ .Values.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.name }}-canary
+  labels:
+    app: {{ .Values.name }}
+spec:
+  selector:
+    app: {{ .Values.name }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: {{ .Values.port }}

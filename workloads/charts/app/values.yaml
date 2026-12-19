@@ -1,0 +1,43 @@
+name: demo-app
+image: demo-app
+tag: v1
+port: 8080
+
+env: dev
+region: primary
+replicas: 1
+hostname: dev.demo.local
+simulateErrorRate: "0"
+secretRev: "1"
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+canary:
+  steps:
+    - setWeight: 50
+    - pause:
+        duration: 10s
+
+pdb:
+  enabled: false
+  minAvailable: 1
+
+hpa:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 50
+
+gateway:
+  name: main-gateway
+  namespace: istio-system
+
+prometheus:
+  address: http://prometheus.monitoring.svc.cluster.local:9090
+  errorThreshold: 0.05

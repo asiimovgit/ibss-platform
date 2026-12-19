@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ .Values.name }}-error-rate
+spec:
+  args:
+    - name: env
+  metrics:
+    - name: http-5xx-ratio
+      interval: 15s
+      count: 4
+      failureLimit: 1
+      successCondition: len(result) == 0 || result[0] <= {{ .Values.prometheus.errorThreshold }}
+      provider:
+        prometheus:
+          address: {{ .Values.prometheus.address }}
+          query: |
+            (
+              sum(rate(http_requests_total{status=~"5..",app="{{ .Values.name }}",env="{{`{{args.env}}`}}"}[1m]))
+              /
+              (sum(rate(http_requests_total{app="{{ .Values.name }}",env="{{`{{args.env}}`}}"}[1m])) > 0)
+            ) or vector(0)

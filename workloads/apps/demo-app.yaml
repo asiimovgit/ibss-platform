@@ -1,0 +1,7 @@
+# Zero-copy app definition. Adding a new microservice (e.g. demo-admin.yaml)
+# only requires creating a tiny file like this — no base/ or overlays/ copying.
+name: demo-app
+image: demo-app
+tag: v1
+port: 8080
+hostPrefix: demo
