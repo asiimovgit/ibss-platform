@@ -9,4 +9,5 @@ resources:
   - istio-gateway.yaml
   - argo-rollouts.yaml
   - monitoring.yaml
+  - tenants.yaml
   - workloads-appset.yaml
