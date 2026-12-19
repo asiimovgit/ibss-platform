@@ -94,7 +94,7 @@ resource "helm_release" "argocd" {
 
 resource "helm_release" "root_app" {
   name      = "argocd-root-app"
-  chart     = "${path.module}/../../../charts/root-app"
+  chart     = "${path.module}/../../charts/root-app"
   namespace = kubernetes_namespace_v1.argocd.metadata[0].name
   wait      = false
 

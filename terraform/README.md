@@ -3,10 +3,9 @@
 Terraform owns **only Layer-0 bootstrap**. Everything inside the cluster (Gateway API, Istio, Argo Rollouts, Prometheus, and `dev`/`prod` workloads) is managed by ArgoCD.
 
 ```text
-charts/
-└── root-app/         # Central Helm chart for ArgoCD App-of-Apps bootstrap
-
 terraform/
+├── charts/
+│   └── root-app/     # Central Helm chart for ArgoCD App-of-Apps bootstrap
 ├── modules/
 │   ├── kubernetes/   # kind cluster (1 control-plane + N workers, ports 80/443)
 │   ├── cni/          # Calico CNI for real NetworkPolicy enforcement
