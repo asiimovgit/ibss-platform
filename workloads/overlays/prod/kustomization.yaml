@@ -5,6 +5,7 @@ namespace: prod
 
 resources:
   - ../../base
+  - pdb.yaml
 
 images:
   - name: demo-app

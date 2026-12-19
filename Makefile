@@ -4,7 +4,7 @@ CLUSTER_NAME ?= gitops-platform
 TF_STACK     := terraform/stacks/platform
 TF_VARS      := ../../envs/local/terraform.tfvars
 
-.PHONY: help set-repo bootstrap status ui test validate demo-dev demo-prod demo-traffic demo-drift destroy
+.PHONY: help set-repo bootstrap status ui rollout-watch logs test validate demo-dev demo-prod demo-traffic demo-drift destroy
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -26,6 +26,12 @@ ui: ## Print ArgoCD admin password and port-forward UI to http://localhost:8080
 	@echo "Username: admin"
 	@echo -n "Password: " && kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo
 	kubectl -n argocd port-forward svc/argocd-server 8080:80
+
+rollout-watch: ## Watch prod Argo Rollout canary progression live
+	kubectl argo rollouts get rollout demo-app -n prod --watch
+
+logs: ## Tail prod demo-app pod logs
+	kubectl logs -n prod -l app=demo-app --tail=50 -f
 
 test: ## Run Python unit tests
 	python3 -m unittest discover -s app -p "test_*.py" -v

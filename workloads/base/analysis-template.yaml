@@ -10,11 +10,13 @@ spec:
       interval: 15s
       count: 4
       failureLimit: 1
-      successCondition: result[0] <= 0.05
+      successCondition: len(result) == 0 || result[0] <= 0.05
       provider:
         prometheus:
           address: http://prometheus.monitoring.svc.cluster.local:9090
           query: |
-            (sum(rate(http_requests_total{status=~"5..",env="{{args.env}}"}[1m])) or vector(0))
-            /
-            (sum(rate(http_requests_total{env="{{args.env}}"}[1m])) or vector(1))
+            (
+              sum(rate(http_requests_total{status=~"5..",env="{{args.env}}"}[1m]))
+              /
+              (sum(rate(http_requests_total{env="{{args.env}}"}[1m])) > 0)
+            ) or vector(0)

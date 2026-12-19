@@ -87,3 +87,21 @@ Set `newTag: v2-bad` and `SIMULATE_ERROR_RATE: "0.5"` in `workloads/overlays/pro
 for i in $(seq 1 60); do curl -s -o /dev/null -w "%{http_code}\n" -H "Host: prod.demo.local" http://localhost/; sleep 0.5; done
 ```
 Prometheus scrapes 5xx responses, `AnalysisRun` (`error-rate`) breaches `> 0.05`, and Argo Rollouts automatically aborts and restores 100% traffic to stable `v1`/`v2`.
+
+## Interview Talking Points (FAQ)
+
+- **Why Terraform + ArgoCD instead of only one?** Terraform excels at stateful Layer-0 infra (`kind`/EKS, CNI, bootstrap secrets, ArgoCD itself). ArgoCD excels at continuous reconciliation, drift self-healing, and fast-moving K8s workloads.
+- **Why Calico in `kind`?** Default `kindnet` CNI does not enforce `NetworkPolicy`. Calico makes `default-deny-ingress` and namespace allowlists actually enforced.
+- **Why SOPS + `age` over Sealed Secrets or Vault?** Sealed Secrets ties ciphertext to one cluster's sealing key; Vault adds heavy RAM and init/unseal complexity for local bootstrap. SOPS + `age` is cluster-agnostic, Git-native, and runs with zero extra secret-sync controllers.
+- **Why Istio + Gateway API over `ingress-nginx`?** Gateway API (`Gateway` + `HTTPRoute`) is the Kubernetes standard successor to `Ingress`, cleanly separating platform-owned gateways (`istio-system`) from team-owned routes (`dev`/`prod`).
+- **Why Kustomize overlays over Git branches?** Long-lived `dev`/`prod` branches cause merge conflicts and drift. Directory overlays keep a single source of truth on `main`.
+- **How do secrets stay safe in pods?** Encrypted in Git (`AES256_GCM` via `age`), decrypted only in memory by `argocd-repo-server` (KSOPS), and never exposed by the app (`GET /` returns only a 12-char SHA-256 `secret_checksum`).
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| ArgoCD app stuck `Unknown` / `ComparisonError` | `kubectl logs -n argocd deploy/argocd-repo-server --tail=50` (check KSOPS / `sops-age` secret / GitHub URL) |
+| `localhost:80` not responding | `kubectl get svc -n istio-system` (confirm NodePort `30080` exists and `main-gateway` is `Programmed`) |
+| `AnalysisRun` failing with no traffic | Confirm Prometheus is scraping pods: `kubectl port-forward -n monitoring svc/prometheus 9090:9090` |
+| Canary stuck `Paused` or `Degraded` | `kubectl argo rollouts get rollout demo-app -n prod` |
