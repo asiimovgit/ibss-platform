@@ -15,14 +15,23 @@ spec:
     targetRevision: 1.32.2
     helm:
       valuesObject:
+        pilot:
+          autoscaleEnabled: false
         meshConfig:
           accessLogFile: /dev/stdout
   destination:
     server: https://kubernetes.default.svc
     namespace: istio-system
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[].failurePolicy
+        - .webhooks[].clientConfig.caBundle
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - RespectIgnoreDifferences=true
