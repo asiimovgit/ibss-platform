@@ -1,14 +1,14 @@
 .DEFAULT_GOAL := help
 
 CLUSTER_NAME ?= gitops-platform
-APP          ?= demo-app
+APP          ?= py-app
 ENV          ?= prod
 TAG          ?= v2
 RATE         ?= 0.5
 TF_STACK     := terraform/stacks/platform
 TF_VARS      := ../../envs/local/terraform.tfvars
-OVERLAY_FILE  = workloads/$(APP)/overlays/$(ENV)/kustomization.yaml
-SECRET_FILE   = workloads/$(APP)/overlays/$(ENV)/secret.enc.yaml
+OVERLAY_FILE  = workloads/apps/$(APP)/app.yaml
+SECRET_FILE   = workloads/apps/$(APP)/secrets/$(ENV)/secret.enc.yaml
 
 define check_env
 	@test -f "$(OVERLAY_FILE)" || { echo "ERROR: unknown APP='$(APP)' ENV='$(ENV)' (missing $(OVERLAY_FILE))"; exit 1; }

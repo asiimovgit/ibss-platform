@@ -1,0 +1,6 @@
+enabled: false
+name: njs-app
+image: njs-app
+tag: v1
+port: 3000
+hostPrefix: njs

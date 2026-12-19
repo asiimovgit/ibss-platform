@@ -1,4 +1,4 @@
-name: demo-app
+name: py-app
 image: demo-app
 tag: v1
 port: 8080

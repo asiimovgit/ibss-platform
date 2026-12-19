@@ -13,11 +13,18 @@ spec:
   generators:
     - matrix:
         generators:
-          - git:
-              repoURL: https://github.com/asiimovgit/ibss-platform.git
-              revision: main
-              files:
-                - path: workloads/apps/*.yaml
+          - list:
+              elements:
+                - name: py-app
+                  image: demo-app
+                  tag: v1
+                  port: "8080"
+                  hostPrefix: demo
+                # - name: njs-app
+                #   image: njs-app
+                #   tag: v1
+                #   port: "3000"
+                #   hostPrefix: njs
           - list:
               elements:
                 - region: ap-south-1
@@ -34,6 +41,13 @@ spec:
                   replicas: "2"
                   pdbEnabled: "true"
                   hpaEnabled: "true"
+                # - region: ap-south-2
+                #   env: prod-dr
+                #   namespace: prod
+                #   server: https://<dr-eks-api-endpoint>
+                #   replicas: "2"
+                #   pdbEnabled: "true"
+                #   hpaEnabled: "true"
   template:
     metadata:
       name: "{{.name}}-{{.region}}-{{.env}}"
