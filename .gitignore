@@ -6,4 +6,5 @@ __pycache__/
 .terraform.lock.hcl
 .superpowers/
 terraform/stacks/*/*-config
+docs/
 
