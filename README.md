@@ -9,9 +9,9 @@ Production-grade local Kubernetes GitOps, Multi-Tenant Security, and Progressive
   - **Layer 1 (`infra/`)**: ArgoCD App-of-Apps manages Gateway API CRDs, Istio, shared Gateway, Argo Rollouts (+ Gateway API plugin & RBAC), Prometheus, and tenant namespace guardrails.
   - **Layer 2 (`workloads/`)**: One shared Helm chart (`workloads/charts/app`) deployed per app × env by a matrix `ApplicationSet` (app list × env/region list). Each Application combines three sources: the chart, per-env values (`workloads/apps/<app>/values-<env>.yaml`), and the KSOPS-decrypted secret (`workloads/apps/<app>/secrets/<env>/`).
 - **Zero-Trust Multi-Tenancy**:
-  - ArgoCD `AppProject` isolation (`platform` vs `workloads`) with `clusterResourceWhitelist: []` and `namespaceResourceBlacklist` protecting `ResourceQuota` / `LimitRange`.
-  - Tenant namespaces (`dev`, `staging`, `prod`) enforce **Pod Security Standards `restricted`**, `ResourceQuota`, and `LimitRange`.
-  - Calico CNI enforces `default-deny-ingress` `NetworkPolicy` allowing only `istio-system` and `monitoring` namespaces.
+  - ArgoCD `AppProject` isolation (`platform` vs `workloads`) with `clusterResourceWhitelist: []` and a `namespaceResourceWhitelist` limited to the kinds the chart renders (no RBAC, ServiceAccounts, quotas).
+  - Tenant namespaces (`dev`, `prod`) enforce **Pod Security Standards `restricted`**, `ResourceQuota`, `LimitRange`, and a platform-owned `default-deny-ingress`; only `tenant: workloads` namespaces can attach `HTTPRoute`s to the shared gateway.
+  - Calico CNI enforces the deny; each app's chart adds an allow from `istio-system` and `monitoring` only. Pods don't mount a ServiceAccount token.
   - Hardened pods: non-root UID `10001`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault`, explicit `requests`/`limits`, and prod `PodDisruptionBudget` + `HorizontalPodAutoscaler` (2–6 replicas; the Rollout omits `replicas` so ArgoCD self-heal doesn't fight the HPA).
 - **Per-App, Per-Environment Secret Management**:
   - Zero plaintext Kubernetes `Secret`s in Git — every `workloads/apps/<app>/secrets/<env>/` holds its own `.sops.yaml`, `ksops-generator.yaml`, `kustomization.yaml`, and `secret.enc.yaml` (`AES256_GCM` + `age`).
@@ -88,7 +88,7 @@ sequenceDiagram
 │   ├── gateway-api/              # Kubernetes Gateway API CRDs
 │   ├── istio/                    # Shared Gateway (NodePort 30080)
 │   ├── monitoring/               # Lightweight Prometheus
-│   └── tenants/                  # dev/staging/prod Namespaces (PSS restricted, Quota, LimitRange)
+│   └── tenants/                  # dev/prod Namespaces (PSS restricted, Quota, LimitRange, default-deny)
 └── workloads/                    # Layer 2 multi-app workloads
     ├── charts/app/               # Shared chart: Rollout, Services, HTTPRoute, NetworkPolicy, AnalysisTemplate, PDB, HPA
     └── apps/py-app/

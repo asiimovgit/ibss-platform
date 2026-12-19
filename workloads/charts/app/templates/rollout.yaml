@@ -25,6 +25,7 @@ spec:
         prometheus.io/path: "/metrics"
         secret-rev: {{ .Values.secretRev | quote }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001

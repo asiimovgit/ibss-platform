@@ -35,7 +35,7 @@ jobs:
 
       - name: Verify no plaintext Kubernetes Secrets in Git
         run: |
-          if grep -rn "kind: Secret" workloads/ infra/ | grep -v "secret.enc.yaml"; then
+          if grep -rn "^kind: Secret" workloads/ infra/ | grep -v "secret.enc.yaml"; then
             echo "Plaintext Secret detected!"
             exit 1
           fi

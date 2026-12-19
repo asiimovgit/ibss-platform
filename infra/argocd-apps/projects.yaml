@@ -25,8 +25,6 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: dev
       server: https://kubernetes.default.svc
-    - namespace: staging
-      server: https://kubernetes.default.svc
     - namespace: prod
       server: https://kubernetes.default.svc
   clusterResourceWhitelist:
@@ -47,16 +45,24 @@ spec:
   destinations:
     - namespace: dev
       server: https://kubernetes.default.svc
-    - namespace: staging
-      server: https://kubernetes.default.svc
     - namespace: prod
       server: https://kubernetes.default.svc
+  # Only the kinds the app chart + KSOPS render; tenants cannot create RBAC, quotas or ServiceAccounts.
   namespaceResourceWhitelist:
-    - group: "*"
-      kind: "*"
-  namespaceResourceBlacklist:
     - group: ""
-      kind: ResourceQuota
+      kind: Service
     - group: ""
-      kind: LimitRange
+      kind: Secret
+    - group: argoproj.io
+      kind: Rollout
+    - group: argoproj.io
+      kind: AnalysisTemplate
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: policy
+      kind: PodDisruptionBudget
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
   clusterResourceWhitelist: []

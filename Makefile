@@ -155,7 +155,7 @@ validate: ## Validate Terraform, Helm chart, Kustomize, bash, and zero plaintext
 	@for d in infra/argocd-apps infra/istio infra/monitoring infra/tenants; do \
 		kubectl kustomize "$$d" > /dev/null && echo "OK: $$d"; \
 	done
-	@! (grep -rn "kind: Secret" workloads/ infra/ | grep -v "secret.enc.yaml") && echo "OK: zero plaintext Secrets"
+	@! (grep -rn "^kind: Secret" workloads/ infra/ | grep -v "secret.enc.yaml") && echo "OK: zero plaintext Secrets"
 	bash -n bootstrap.sh
 
 ##@ Live Demo Helpers

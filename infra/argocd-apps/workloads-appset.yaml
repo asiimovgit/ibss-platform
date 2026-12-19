@@ -21,10 +21,6 @@ spec:
                   image: demo-app
                   port: "8080"
                   hostPrefix: demo
-                # - name: njs-app
-                #   image: njs-app
-                #   port: "3000"
-                #   hostPrefix: njs
           - list:
               elements:
                 - region: ap-south-1

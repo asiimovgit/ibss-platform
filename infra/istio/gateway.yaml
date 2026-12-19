@@ -31,4 +31,8 @@ spec:
       protocol: HTTP
       allowedRoutes:
         namespaces:
-          from: All
+          # Only tenant namespaces may attach routes to the shared gateway.
+          from: Selector
+          selector:
+            matchLabels:
+              tenant: workloads
