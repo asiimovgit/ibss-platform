@@ -4,7 +4,7 @@ CLUSTER_NAME ?= gitops-platform
 TF_STACK     := terraform/stacks/platform
 TF_VARS      := ../../envs/local/terraform.tfvars
 
-.PHONY: help set-repo bootstrap status ui rollout-watch logs secret-edit secret-set secret-view test validate demo-dev demo-prod demo-traffic demo-drift destroy
+.PHONY: help set-repo bootstrap tf-plan tf-apply destroy status ui rollout-watch logs secret-edit secret-set secret-view test validate demo-dev demo-prod demo-traffic demo-drift
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} \
@@ -20,6 +20,12 @@ set-repo: ## Set GitHub repoURL across infra/argocd-apps (usage: make set-repo R
 
 bootstrap: ## Provision kind, Calico, ArgoCD+KSOPS, Istio, Rollouts, and demo workloads
 	./bootstrap.sh $(REPO_URL)
+
+tf-plan: ## Preview Layer-0 Terraform changes using envs/local/terraform.tfvars
+	terraform -chdir=$(TF_STACK) plan -var-file=$(TF_VARS)
+
+tf-apply: ## Apply Layer-0 Terraform changes using envs/local/terraform.tfvars
+	terraform -chdir=$(TF_STACK) apply -var-file=$(TF_VARS)
 
 destroy: ## Destroy kind cluster and Terraform-managed Layer-0 stack
 	terraform -chdir=$(TF_STACK) destroy -auto-approve -var-file=$(TF_VARS)
