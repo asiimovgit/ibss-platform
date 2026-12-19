@@ -175,6 +175,27 @@ Run `make` (or `make help`) for the full list:
    make demo-traffic  # Prometheus detects >5% 5xx -> Argo Rollouts auto-aborts to stable
    ```
 
+## Managing Secrets & Multiple Recipients (`age`)
+
+Never share private keys (`~/.config/sops/age/keys.txt`). Each teammate generates their own `age` keypair (`age-keygen`) and sends only their **public key** (`age1...`). Add it as another recipient in that app/env's `.sops.yaml`:
+
+```yaml
+creation_rules:
+  - path_regex: .*\.enc\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    age: >-
+      age1693nvualt4z7nlu8gyxrupg55deedel5vzz2a2mmq8s839d9dvjs8wq97t,
+      age1teammatepublickeyexample000000000000000000000000000000000
+```
+
+Then re-wrap the data key for all recipients:
+
+```bash
+sops updatekeys workloads/demo-app/overlays/dev/secret.enc.yaml
+```
+
+To offboard someone, remove their public key from `.sops.yaml`, re-run `sops updatekeys`, and rotate secrets with `make secret-rotate`.
+
 ## Troubleshooting
 
 | Symptom | Check |
