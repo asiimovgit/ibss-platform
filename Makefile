@@ -7,8 +7,12 @@ TF_VARS      := ../../envs/local/terraform.tfvars
 .PHONY: help set-repo bootstrap status ui rollout-watch logs secret-edit secret-set secret-view test validate demo-dev demo-prod demo-traffic demo-drift destroy
 
 help: ## Show available commands
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} \
+		/^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } \
+		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
+	@echo
 
+##@ Setup & Lifecycle
 set-repo: ## Set GitHub repoURL across infra/argocd-apps (usage: make set-repo REPO_URL=https://github.com/user/repo.git)
 	@test -n "$(REPO_URL)" || (echo "ERROR: pass REPO_URL=https://github.com/<user>/ibss-platform.git" && exit 1)
 	@sed -i 's|https://github.com/YOUR_ORG/ibss-platform.git|$(REPO_URL)|g' infra/argocd-apps/*.yaml
@@ -17,6 +21,10 @@ set-repo: ## Set GitHub repoURL across infra/argocd-apps (usage: make set-repo R
 bootstrap: ## Provision kind, Calico, ArgoCD+KSOPS, Istio, Rollouts, and demo workloads
 	./bootstrap.sh $(REPO_URL)
 
+destroy: ## Destroy kind cluster and Terraform-managed Layer-0 stack
+	terraform -chdir=$(TF_STACK) destroy -auto-approve -var-file=$(TF_VARS) -var="cluster_name=$(CLUSTER_NAME)" -var="repo_url=https://github.com/placeholder/repo.git"
+
+##@ Observe & Debug
 status: ## Show ArgoCD apps, Rollouts, and Istio Gateway status
 	kubectl get applications -n argocd
 	kubectl get rollout -A
@@ -33,6 +41,7 @@ rollout-watch: ## Watch prod Argo Rollout canary progression live
 logs: ## Tail prod demo-app pod logs
 	kubectl logs -n prod -l app=demo-app --tail=50 -f
 
+##@ Secrets (SOPS + age)
 secret-edit: ## Open SOPS-encrypted secret in editor (auto re-encrypts on save)
 	sops workloads/base/secret.enc.yaml
 
@@ -44,6 +53,7 @@ secret-set: ## Set/update a secret key (usage: make secret-set KEY=API_KEY VALUE
 secret-view: ## Decrypt and display SOPS secret locally (never commit output)
 	sops -d workloads/base/secret.enc.yaml
 
+##@ Test & Validate
 test: ## Run Python unit tests
 	python3 -m unittest discover -s app -p "test_*.py" -v
 
@@ -55,6 +65,7 @@ validate: ## Validate Terraform, Kustomize manifests, and confirm no plaintext S
 	@! (grep -rn "kind: Secret" workloads/ infra/ | grep -v "secret.enc.yaml") && echo "OK: zero plaintext Secrets"
 	bash -n bootstrap.sh
 
+##@ Live Demo Helpers
 demo-dev: ## Curl dev endpoint via Istio Gateway
 	curl -sS -H "Host: dev.demo.local" http://localhost/ && echo
 
@@ -72,6 +83,3 @@ demo-drift: ## Manually scale prod Rollout to 5 to trigger ArgoCD self-healing
 	kubectl scale rollout demo-app -n prod --replicas=5
 	@echo "Scaled to 5. Watch ArgoCD revert to 2:"
 	kubectl get rollout demo-app -n prod --watch
-
-destroy: ## Destroy kind cluster and Terraform-managed Layer-0 stack
-	terraform -chdir=$(TF_STACK) destroy -auto-approve -var-file=$(TF_VARS) -var="cluster_name=$(CLUSTER_NAME)" -var="repo_url=https://github.com/placeholder/repo.git"
