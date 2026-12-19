@@ -39,7 +39,7 @@ install_cli() {
 
   if ! command -v sops >/dev/null 2>&1; then
     echo "Installing sops..."
-    curl -fsSL https://github.com/getsops/sops/releases/download/v3.9.4/sops-v3.9.4.linux.amd64 -o "${HOME}/.local/bin/sops"
+    curl -fsSL https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64 -o "${HOME}/.local/bin/sops"
     chmod +x "${HOME}/.local/bin/sops"
   fi
 
@@ -52,7 +52,7 @@ install_cli() {
 
   if ! command -v kubectl-argo-rollouts >/dev/null 2>&1; then
     echo "Installing kubectl-argo-rollouts..."
-    curl -fsSL https://github.com/argoproj/argo-rollouts/releases/download/v1.7.2/kubectl-argo-rollouts-linux-amd64 -o "${HOME}/.local/bin/kubectl-argo-rollouts"
+    curl -fsSL https://github.com/argoproj/argo-rollouts/releases/download/v1.11.0/kubectl-argo-rollouts-linux-amd64 -o "${HOME}/.local/bin/kubectl-argo-rollouts"
     chmod +x "${HOME}/.local/bin/kubectl-argo-rollouts"
   fi
 }

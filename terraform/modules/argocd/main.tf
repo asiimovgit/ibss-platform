@@ -80,6 +80,11 @@ resource "helm_release" "argocd" {
             subPath   = "ksops"
           },
           {
+            name      = "custom-tools"
+            mountPath = "/.config/kustomize/plugin/viaduct.ai/v1/ksops/ksops"
+            subPath   = "ksops"
+          },
+          {
             name      = "sops-age"
             mountPath = "/sops-age"
             readOnly  = true

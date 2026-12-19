@@ -6,12 +6,12 @@ http_node_port  = 30080
 https_node_port = 30443
 
 # CNI (modules/cni)
-calico_version = "v3.29.1"
+calico_version = "v3.33.1"
 
 # GitOps Engine (modules/argocd)
 argocd_namespace     = "argocd"
-argocd_chart_version = "7.7.16"
-ksops_image          = "viaductoss/ksops:v4.3.2"
+argocd_chart_version = "10.20.12"
+ksops_image          = "viaductoss/ksops:v4.5.1"
 repo_url             = "https://github.com/asiimovgit/ibss-platform.git"
 target_revision      = "main"
 root_app_path        = "infra/argocd-apps"
