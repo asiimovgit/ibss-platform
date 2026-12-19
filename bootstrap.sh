@@ -14,6 +14,11 @@ if [[ -z "${REPO_URL}" ]]; then
   exit 1
 fi
 
+# Convert SSH remote to HTTPS so ArgoCD can pull public repos without SSH keys
+if [[ "${REPO_URL}" =~ ^git@github\.com:(.+)$ ]]; then
+  REPO_URL="https://github.com/${BASH_REMATCH[1]}"
+fi
+
 if ! docker info >/dev/null 2>&1; then
   echo "ERROR: Docker daemon is not running or not reachable."
   exit 1
