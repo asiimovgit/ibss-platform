@@ -60,6 +60,8 @@ data:
             target_label: app
           - source_labels: [__meta_kubernetes_pod_label_env]
             target_label: env
+          - source_labels: [__meta_kubernetes_pod_label_rollouts_pod_template_hash]
+            target_label: rollouts_pod_template_hash
 ---
 apiVersion: apps/v1
 kind: Deployment
