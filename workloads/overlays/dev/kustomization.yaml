@@ -11,5 +11,42 @@ images:
     newTag: v1
 
 patches:
-  - path: rollout-patch.yaml
-  - path: route-patch.yaml
+  - target:
+      kind: Rollout
+      name: demo-app
+    patch: |
+      apiVersion: argoproj.io/v1alpha1
+      kind: Rollout
+      metadata:
+        name: demo-app
+      spec:
+        replicas: 1
+        template:
+          metadata:
+            labels:
+              env: dev
+          spec:
+            containers:
+              - name: demo-app
+                env:
+                  - name: APP_ENV
+                    value: dev
+                  - name: SIMULATE_ERROR_RATE
+                    value: "0"
+        strategy:
+          canary:
+            steps:
+              - setWeight: 50
+              - pause:
+                  duration: 10s
+  - target:
+      kind: HTTPRoute
+      name: demo-app-route
+    patch: |
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      metadata:
+        name: demo-app-route
+      spec:
+        hostnames:
+          - dev.demo.local

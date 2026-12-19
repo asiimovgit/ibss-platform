@@ -82,7 +82,7 @@ kubectl get rollout demo-app -n prod
 ```
 
 ### 5. Bonus: Metrics-Driven Automated Rollback
-Set `newTag: v2-bad` and `SIMULATE_ERROR_RATE: "0.5"` in `workloads/overlays/prod/rollout-patch.yaml`, commit, and push. Generate traffic:
+Set `newTag: v2-bad` and `SIMULATE_ERROR_RATE: "0.5"` in `workloads/overlays/prod/kustomization.yaml`, commit, and push. Generate traffic:
 ```bash
 for i in $(seq 1 60); do curl -s -o /dev/null -w "%{http_code}\n" -H "Host: prod.demo.local" http://localhost/; sleep 0.5; done
 ```
