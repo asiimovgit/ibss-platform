@@ -11,14 +11,32 @@ spec:
   syncPolicy:
     preserveResourcesOnDeletion: true
   generators:
-    - git:
-        repoURL: https://github.com/asiimovgit/ibss-platform.git
-        revision: main
-        directories:
-          - path: workloads/*/overlays/*
+    - matrix:
+        generators:
+          - git:
+              repoURL: https://github.com/asiimovgit/ibss-platform.git
+              revision: main
+              files:
+                - path: workloads/apps/*.yaml
+          - list:
+              elements:
+                - region: ap-south-1
+                  env: dev
+                  namespace: dev
+                  server: https://kubernetes.default.svc
+                  replicas: "1"
+                  pdbEnabled: "false"
+                  hpaEnabled: "false"
+                - region: ap-south-1
+                  env: prod
+                  namespace: prod
+                  server: https://kubernetes.default.svc
+                  replicas: "2"
+                  pdbEnabled: "true"
+                  hpaEnabled: "true"
   template:
     metadata:
-      name: "{{index .path.segments 1}}-{{.path.basename}}"
+      name: "{{.name}}-{{.region}}-{{.env}}"
       namespace: argocd
       finalizers:
         - resources-finalizer.argocd.argoproj.io
@@ -27,15 +45,33 @@ spec:
       source:
         repoURL: https://github.com/asiimovgit/ibss-platform.git
         targetRevision: main
-        path: "{{.path.path}}"
+        path: workloads/charts/app
+        helm:
+          releaseName: "{{.name}}"
+          parameters:
+            - name: name
+              value: "{{.name}}"
+            - name: image
+              value: "{{.image}}"
+            - name: tag
+              value: "{{.tag}}"
+            - name: port
+              value: "{{.port}}"
+            - name: region
+              value: "{{.region}}"
+            - name: env
+              value: "{{.env}}"
+            - name: replicas
+              value: "{{.replicas}}"
+            - name: hostname
+              value: "{{.env}}.{{.hostPrefix}}.local"
+            - name: pdb.enabled
+              value: "{{.pdbEnabled}}"
+            - name: hpa.enabled
+              value: "{{.hpaEnabled}}"
       destination:
-        server: https://kubernetes.default.svc
-        namespace: "{{.path.basename}}"
-      ignoreDifferences:
-        - group: gateway.networking.k8s.io
-          kind: HTTPRoute
-          jsonPointers:
-            - /spec/rules/0/backendRefs
+        server: "{{.server}}"
+        namespace: "{{.namespace}}"
       syncPolicy:
         automated:
           prune: true
@@ -43,7 +79,6 @@ spec:
         syncOptions:
           - CreateNamespace=true
           - SkipDryRunOnMissingResource=true
-          - RespectIgnoreDifferences=true
         retry:
           limit: 10
           backoff:
