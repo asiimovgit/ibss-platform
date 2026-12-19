@@ -63,8 +63,7 @@ resource "helm_release" "argocd" {
           {
             name    = "install-ksops"
             image   = var.ksops_image
-            command = ["/bin/sh", "-c"]
-            args    = ["cp /usr/local/bin/ksops /custom-tools/ksops"]
+            command = ["/usr/local/bin/ksops", "install", "--with-kustomize", "/custom-tools"]
             volumeMounts = [
               {
                 name      = "custom-tools"
