@@ -15,7 +15,7 @@ define check_env
 endef
 
 .PHONY: help set-repo bootstrap images init plan apply destroy \
-        status sync ui argocd-pass prom-ui rollout-watch logs events \
+        status sync ui argocd-pass prom-ui rollouts-ui rollout-watch logs events \
         promote fault \
         secret-edit secret-set secret-view secret-rotate \
         test validate fmt \
@@ -88,6 +88,9 @@ ui: argocd-pass ## Print ArgoCD credentials and port-forward UI to http://localh
 
 prom-ui: ## Port-forward Prometheus UI to http://localhost:9090
 	kubectl -n monitoring port-forward svc/prometheus 9090:9090
+
+rollouts-ui: ## Open Argo Rollouts dashboard at http://localhost:3100
+	kubectl argo rollouts dashboard -n $(ENV) --port 3100
 
 rollout-watch: ## Watch Argo Rollout canary progression (ENV=prod|dev)
 	$(check_env)
