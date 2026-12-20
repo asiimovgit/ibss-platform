@@ -58,8 +58,9 @@ plan: ## Preview Layer-0 Terraform changes using envs/local/terraform.tfvars
 apply: ## Apply Layer-0 Terraform changes using envs/local/terraform.tfvars
 	terraform -chdir=$(TF_STACK) apply -var-file=$(TF_VARS)
 
-destroy: ## Destroy kind cluster and Terraform-managed Layer-0 stack
-	terraform -chdir=$(TF_STACK) destroy -auto-approve -var-file=$(TF_VARS)
+destroy: ## Destroy kind cluster and clear local Terraform state (avoids ArgoCD finalizer hang)
+	kind delete cluster --name "$(CLUSTER_NAME)"
+	rm -f $(TF_STACK)/terraform.tfstate $(TF_STACK)/terraform.tfstate.backup $(TF_STACK)/*-config
 
 ##@ Observe & Debug
 status: ## Show ArgoCD apps, Rollouts, and Istio Gateway status
