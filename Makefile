@@ -14,7 +14,7 @@ define check_env
 	@test -f "$(OVERLAY_FILE)" || { echo "ERROR: unknown APP='$(APP)' ENV='$(ENV)' (missing $(OVERLAY_FILE))"; exit 1; }
 endef
 
-.PHONY: help set-repo bootstrap images init plan apply destroy \
+.PHONY: help set-repo bootstrap build images init plan apply destroy \
         status sync ui argocd-pass prom-ui rollouts-ui rollout-watch logs events \
         promote fault \
         secret-edit secret-set secret-view secret-rotate \
@@ -35,6 +35,17 @@ set-repo: ## Set GitHub repoURL across infra/argocd-apps (REPO_URL=...)
 
 bootstrap: ## Full bootstrap via ./scripts/bootstrap.sh (CLIs, Terraform Layer-0, images, ArgoCD)
 	./scripts/bootstrap.sh $(REPO_URL)
+
+build: ## Build and load a single demo-app tag into kind (usage: make build TAG=v4)
+	@docker info >/dev/null 2>&1 || { echo "ERROR: Docker daemon is not running."; exit 1; }
+	@test -n "$(TAG)" || { echo "ERROR: usage: make build TAG=v4"; exit 1; }
+	docker build --build-arg "APP_VERSION=$(TAG)" -t "demo-app:$(TAG)" app/
+	@if ! kind load docker-image "demo-app:$(TAG)" --name "$(CLUSTER_NAME)" 2>/dev/null; then \
+		echo "Importing demo-app:$(TAG) via ctr..."; \
+		for node in $$(kind get nodes --name "$(CLUSTER_NAME)"); do \
+			docker save "demo-app:$(TAG)" | docker exec -i "$$node" ctr --namespace=k8s.io images import - >/dev/null; \
+		done; \
+	fi
 
 images: ## Rebuild and load demo-app:v1, v2, v2-bad into kind cluster
 	@docker info >/dev/null 2>&1 || { echo "ERROR: Docker daemon is not running."; exit 1; }
