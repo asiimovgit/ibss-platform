@@ -9,7 +9,7 @@ Production-grade local Kubernetes GitOps, Multi-Tenant Security, and Progressive
   - **Layer 1 (`infra/`)**: ArgoCD App-of-Apps manages Gateway API CRDs, Istio, shared Gateway, Argo Rollouts (+ Gateway API plugin & RBAC), Prometheus, and tenant namespace guardrails.
   - **Layer 2 (`workloads/`)**: One shared Helm chart (`workloads/charts/app`) deployed per app × env by a matrix `ApplicationSet` (app list × env/region list). Each Application combines three sources: the chart, per-env values (`workloads/apps/<app>/values-<env>.yaml`), and the KSOPS-decrypted secret (`workloads/apps/<app>/secrets/<env>/`).
 - **Zero-Trust Multi-Tenancy**:
-  - ArgoCD `AppProject` isolation (`platform` vs `workloads`) with `clusterResourceWhitelist: []` and a `namespaceResourceWhitelist` limited to the kinds the chart renders (no RBAC, ServiceAccounts, quotas).
+  - ArgoCD `AppProject` isolation (`bootstrap` for the root app only, `platform` for add-ons, `workloads` for apps) with `clusterResourceWhitelist: []` and a `namespaceResourceWhitelist` limited to the kinds the chart renders (no RBAC, ServiceAccounts, quotas).
   - Tenant namespaces (`dev`, `prod`) enforce **Pod Security Standards `restricted`**, `ResourceQuota`, `LimitRange`, and a platform-owned `default-deny-ingress`; only `tenant: workloads` namespaces can attach `HTTPRoute`s to the shared gateway.
   - Calico CNI enforces the deny; each app's chart adds an allow from `istio-system` and `monitoring` only. Pods don't mount a ServiceAccount token.
   - Hardened pods: non-root UID `10001`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault`, explicit `requests`/`limits`, and prod `PodDisruptionBudget` + `HorizontalPodAutoscaler` (2–6 replicas; the Rollout omits `replicas` so ArgoCD self-heal doesn't fight the HPA).
@@ -106,6 +106,7 @@ sequenceDiagram
 │   ├── argo-rollouts/            # Controller + Gateway API plugin + RBAC
 │   ├── gateway-api/              # Kubernetes Gateway API CRDs
 │   ├── istio/                    # Shared Gateway (NodePort 30080)
+│   ├── metrics-server/           # CPU/memory metrics for HPA and kubectl top (pinned v0.9.2)
 │   ├── monitoring/               # Lightweight Prometheus
 │   └── tenants/                  # dev/prod Namespaces (PSS restricted, Quota, LimitRange, default-deny)
 └── workloads/                    # Layer 2 multi-app workloads
@@ -128,16 +129,21 @@ sequenceDiagram
 | Istio (`base` + `istiod`) | `1.32.2` (`https://blob.istio.io/istio-release/charts`) |
 | Gateway API CRDs | `v1.7.0` |
 | Argo Rollouts / Gateway API Plugin | `v1.11.0` / `v0.18.0` |
+| `argocd-apps` Helm chart (bootstrap seed) | `2.0.10` (`https://argoproj.github.io/argo-helm`) |
+| metrics-server / Prometheus | `v0.9.2` / `v2.55.1` |
 
 ## Why We Built It This Way
 
 | Decision | Choice | Rationale |
 |---|---|---|
 | **Layer-0 vs Layer-1+ Split** | Terraform (cluster + ArgoCD) + ArgoCD (add-ons + apps) | Keeps cluster state clean while ArgoCD continuously self-heals everything inside. |
-| **CNI** | Calico (`disable_default_cni = true`) | Default `kindnet` ignores `NetworkPolicy`. Calico enforces zero-trust pod isolation. |
+| **CNI** | Calico (`disable_default_cni = true`) | Production-grade `NetworkPolicy` enforcement that matches real clusters (kindnet only gained basic policy support in kind v0.24). |
 | **Secrets** | SOPS + `age` + KSOPS (per app/env `.sops.yaml`), mounted as a volume | Cluster-agnostic, Git-native, zero extra secret-sync controllers; rotations reach running pods without restarts; ready for AWS/GCP KMS. |
 | **Traffic Routing** | Istio + Kubernetes Gateway API (`HTTPRoute`) | Standard successor to `Ingress` with platform-owned Gateway and team-owned routes. |
 | **Multi-App / Multi-Env** | Shared Helm chart + matrix `ApplicationSet` (apps × envs) with per-env values files | One chart for every app, no env Git branches, no hand-written ArgoCD YAML per environment; per-env differences are a small values file. |
+| **Bootstrap seed** | Terraform installs ArgoCD once, then plants `root-app` + a `bootstrap` AppProject via the official `argocd-apps` chart | GitOps can't create its own first Application; Terraform does only that, then hands over (same pattern as AWS's GitOps Bridge module). |
+| **ArgoCD upgrades** | ArgoCD manages itself (`infra/argocd-apps/argocd.yaml`, values in `infra/argocd/values.yaml`); Terraform has `ignore_changes = all` | ArgoCD upgrades/config go through Git PRs like everything else. Prune off and no finalizer, so a bad change can't uninstall ArgoCD. |
+| **Add-ons vs apps** | App-of-Apps for the 8 add-ons, ApplicationSet for apps × envs | App-of-Apps suits a curated, mixed stack and keeps sync-wave ordering; an ApplicationSet suits the same thing repeated N times. |
 
 ## Quick Start
 
@@ -174,10 +180,11 @@ Run `make` (or `make help`) for the full list:
 ## 15-Minute Live Demo Runbook
 
 1. **Show healthy platform**: `make status`, `make demo-dev`, `make demo-prod`, `make ui` (`http://localhost:8080`).
-2. **Progressive Canary Release**:
+2. **Progressive Canary Release** (prod already runs `v2`, so build and promote a new tag):
    ```bash
-   make promote APP=py-app ENV=prod TAG=v2
-   git add workloads/ && git commit -m "chore(prod): promote py-app to v2" && git push
+   make build TAG=v3
+   make promote APP=py-app ENV=prod TAG=v3
+   git add workloads/ && git commit -m "chore(prod): promote py-app to v3" && git push
    make rollout-watch
    ```
 3. **Per-Env Secret Rotation**:
@@ -201,7 +208,7 @@ Run `make` (or `make help`) for the full list:
 
 ## Adding an App or Environment
 
-1. **App**: add an entry (`name`, `image`, `port`, `hostPrefix`) to the app list in `infra/argocd-apps/workloads-appset.yaml`, then create `workloads/apps/<app>/values-<env>.yaml` and `workloads/apps/<app>/secrets/<env>/` (copy from `py-app`) for every env.
+1. **App**: add an entry (`name`, `image`, `port`, `hostPrefix`) to the app list in `infra/argocd-apps/workloads-appset.yaml`, then create `workloads/apps/<app>/values-<env>.yaml` and `workloads/apps/<app>/secrets/<env>/` for every env. Copy `.sops.yaml`, `kustomization.yaml` and `ksops-generator.yaml` from `py-app`, write a **plaintext** `secret.enc.yaml` named `<app>-secret`, and encrypt it from inside that folder: `(cd workloads/apps/<app>/secrets/<env> && sops -e -i secret.enc.yaml)`. sops finds `.sops.yaml` from the current directory, and refuses to re-encrypt an already-encrypted file.
 2. **Env/region**: add an entry (`region`, `env`, `namespace`, `server`) to the env list, then add `values-<env>.yaml` and `secrets/<env>/` for every app.
 3. Read new secret keys in the app with `read_secret("KEY")` (file in `/etc/secrets`, env fallback for local runs).
 
@@ -218,11 +225,13 @@ creation_rules:
       age1teammatepublickeyexample000000000000000000000000000000000
 ```
 
-Then re-wrap the data key for all recipients:
+Then re-wrap the data key for all recipients (run it inside the folder so sops finds that folder's `.sops.yaml`):
 
 ```bash
-sops updatekeys workloads/apps/py-app/secrets/dev/secret.enc.yaml
+(cd workloads/apps/py-app/secrets/dev && sops updatekeys secret.enc.yaml)
 ```
+
+New keys must be classic X25519 (`age-keygen -pq=false`): age ≥ 1.3 defaults to post-quantum `age1pq…` keys, which sops can't use yet.
 
 To offboard someone, remove their public key from `.sops.yaml`, re-run `sops updatekeys`, and rotate secrets with `make secret-rotate`.
 
@@ -236,6 +245,7 @@ To offboard someone, remove their public key from `.sops.yaml`, re-run `sops upd
 | `kind` fails to bind ports `80`/`443` | Ensure no other local cluster (e.g. `k3s`/Traefik) is running on `80`/`443` |
 | Inspect Prometheus metrics | `make prom-ui` -> `http://localhost:9090` |
 | Secret change not visible in app | Wait ~1–2 min for kubelet sync; check `kubectl exec -n <env> <pod> -- ls /etc/secrets`. Manual `kubectl edit secret` is reverted by ArgoCD self-heal — change it in Git |
+| Changing ArgoCD itself | Edit `infra/argocd/values.yaml` or `targetRevision` in `infra/argocd-apps/argocd.yaml` and push. `terraform apply` won't change ArgoCD after the first install (`ignore_changes`). Keep `argocd_chart_version` in tfvars equal to `targetRevision` so fresh bootstraps install the same version |
 | Prod canary `Degraded` after auto-abort | Expected: Argo Rollouts doesn't self-heal an abort. Fix the tag/fault in Git (`make promote` / `make fault RATE=0`) and push |
 
 ## Production Scaling Roadmap
@@ -245,3 +255,23 @@ For 20+ microservices in cloud production (EKS/GKE/AKS):
 - **Per-team ArgoCD SSO + `AppProject`s**: Split `workloads` project per team with OIDC group bindings.
 - **Automated image promotion**: Replace local `kind`/`ctr` loading with GHCR/ECR + ArgoCD Image Updater.
 - **Observability & HA**: Add Prometheus PVC storage, HA `argocd-repo-server`, and `LoadBalancer` Gateway service.
+- **Multi-cluster**: label ArgoCD cluster Secrets and switch to cluster-generator `ApplicationSet`s (ArgoCD's recommended bootstrap pattern).
+
+## Best-Practices Check (December 2026)
+
+Reviewed against current Argo CD, AWS GitOps Bridge, SOPS and HashiCorp guidance.
+
+| Practice | Status |
+|---|---|
+| Environments as folders/values files on one branch, not env branches | ✅ |
+| Terraform installs ArgoCD once + one root App-of-Apps, then hands over to Git | ✅ (via the official `argocd-apps` chart) |
+| ArgoCD manages its own install from Git | ✅ (`ignore_changes` in Terraform, prune off, no finalizer) |
+| App-of-Apps for a curated stack, ApplicationSet for repetition | ✅ |
+| One shared generic chart for services | ✅ (`workloads/charts/app`) |
+| Manifests at most ~4 folders deep; one tool (Helm *or* Kustomize) per ArgoCD app | ✅ |
+| Every platform component pinned (no `latest`) | ✅ (only the CI runner uses `ubuntu-latest`) |
+| One root `.sops.yaml` with a `path_regex` rule per env | ⏳ planned (today: one `.sops.yaml` per env folder) |
+| No unused code: 3 unused Terraform module outputs, image-build logic duplicated in `bootstrap.sh` and `Makefile` | ⏳ planned |
+| Separate encryption keys per environment | ⏳ planned (dev and prod share one `age` key) |
+
+Deliberately **not** done: collapsing the add-on Applications into one ApplicationSet (it would lose sync-wave ordering across mixed Helm/Git sources), switching single-file infra folders to plain-directory sources (it would drop the `kubectl kustomize` CI check), and flattening the Terraform modules (it would lose the kind → EKS module swap).
