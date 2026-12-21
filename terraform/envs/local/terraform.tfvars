@@ -10,8 +10,7 @@ calico_version = "v3.33.1"
 
 # GitOps Engine (modules/argocd)
 argocd_namespace     = "argocd"
-argocd_chart_version = "10.20.12"
-ksops_image          = "viaductoss/ksops:v4.5.1"
+argocd_chart_version = "10.20.12" # first install only; later upgrades: infra/argocd-apps/argocd.yaml
 repo_url             = "https://github.com/asiimovgit/ibss-platform.git"
 target_revision      = "main"
 root_app_path        = "infra/argocd-apps"

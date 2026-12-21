@@ -8,7 +8,6 @@ variable "calico_version" {}
 
 variable "argocd_namespace" {}
 variable "argocd_chart_version" {}
-variable "ksops_image" {}
 variable "repo_url" {}
 variable "target_revision" {}
 variable "root_app_path" {}

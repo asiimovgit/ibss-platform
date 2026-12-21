@@ -5,7 +5,7 @@ Production-grade local Kubernetes GitOps, Multi-Tenant Security, and Progressive
 ## Key Features
 
 - **Layered IaC + GitOps Separation**:
-  - **Layer 0 (`terraform/`)**: Modular Terraform (`modules/{kubernetes,cni,argocd}`, `stacks/platform`, `envs/local/terraform.tfvars`, `charts/root-app`) provisions `kind`, Calico CNI, `sops-age` secret, ArgoCD + KSOPS, and root `Application`.
+  - **Layer 0 (`terraform/`)**: Modular Terraform (`modules/{kubernetes,cni,argocd}`, `stacks/platform`, `envs/local/terraform.tfvars`, `charts/root-app`) provisions `kind`, Calico CNI, `sops-age` secret, ArgoCD + KSOPS (first install only; ArgoCD then manages itself from `infra/argocd/values.yaml`), and the root `Application` in a locked-down `bootstrap` AppProject.
   - **Layer 1 (`infra/`)**: ArgoCD App-of-Apps manages Gateway API CRDs, Istio, shared Gateway, Argo Rollouts (+ Gateway API plugin & RBAC), Prometheus, and tenant namespace guardrails.
   - **Layer 2 (`workloads/`)**: One shared Helm chart (`workloads/charts/app`) deployed per app × env by a matrix `ApplicationSet` (app list × env/region list). Each Application combines three sources: the chart, per-env values (`workloads/apps/<app>/values-<env>.yaml`), and the KSOPS-decrypted secret (`workloads/apps/<app>/secrets/<env>/`).
 - **Zero-Trust Multi-Tenancy**:
@@ -102,7 +102,8 @@ sequenceDiagram
 │   ├── modules/{kubernetes,cni,argocd}/
 │   └── stacks/platform/
 ├── infra/                        # Layer 1 platform add-ons (ArgoCD-managed)
-│   ├── argocd-apps/              # AppProjects, infra Applications, workloads ApplicationSet
+│   ├── argocd/                   # ArgoCD's own Helm values (used by Terraform once, then by ArgoCD itself)
+│   ├── argocd-apps/              # AppProjects, infra Applications (incl. ArgoCD itself), workloads ApplicationSet
 │   ├── argo-rollouts/            # Controller + Gateway API plugin + RBAC
 │   ├── gateway-api/              # Kubernetes Gateway API CRDs
 │   ├── istio/                    # Shared Gateway (NodePort 30080)
@@ -150,7 +151,7 @@ make set-repo REPO_URL=https://github.com/<your-user>/ibss-platform.git
 # 2. Provision kind, Calico, ArgoCD+KSOPS, Istio, Rollouts, Prometheus, tenants, and workloads
 make bootstrap
 
-# 3. Verify all 11/11 ArgoCD apps are Synced & Healthy
+# 3. Verify all 12/12 ArgoCD apps are Synced & Healthy
 make status
 make demo-dev
 make demo-prod

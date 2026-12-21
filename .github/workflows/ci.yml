@@ -39,3 +39,11 @@ jobs:
             echo "Plaintext Secret detected!"
             exit 1
           fi
+
+      - name: Verify every *.enc.yaml is SOPS-encrypted
+        run: |
+          rc=0
+          for f in $(git ls-files '*.enc.yaml'); do
+            grep -q '^sops:' "$f" || { echo "Not encrypted: $f"; rc=1; }
+          done
+          exit $rc

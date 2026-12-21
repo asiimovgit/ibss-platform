@@ -10,6 +10,7 @@ spec:
   sourceRepos:
     - https://github.com/asiimovgit/ibss-platform.git
     - https://blob.istio.io/istio-release/charts
+    - https://argoproj.github.io/argo-helm
   destinations:
     - namespace: kube-system
       server: https://kubernetes.default.svc

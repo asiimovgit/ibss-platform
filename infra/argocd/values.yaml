@@ -1,0 +1,39 @@
+# Argo CD Helm values: the single source of truth.
+# Used twice: by Terraform for the first install (terraform/modules/argocd/main.tf),
+# then by Argo CD itself to keep its own install in sync (infra/argocd-apps/argocd.yaml).
+configs:
+  params:
+    server.insecure: true # local only: UI served over plain HTTP behind kubectl port-forward
+  cm:
+    kustomize.buildOptions: --enable-alpha-plugins --enable-exec # needed by the KSOPS exec plugin
+    timeout.reconciliation: 15s
+
+repoServer:
+  env:
+    - name: SOPS_AGE_KEY_FILE
+      value: /sops-age/keys.txt
+    - name: XDG_CONFIG_HOME
+      value: /.config
+  volumes:
+    - name: custom-tools
+      emptyDir: {}
+    - name: sops-age
+      secret:
+        secretName: sops-age # created by Terraform from the local age key; never in Git
+  initContainers:
+    - name: install-ksops
+      image: viaductoss/ksops:v4.5.1
+      command: ["/usr/local/bin/ksops", "install", "--with-kustomize", "/custom-tools"]
+      volumeMounts:
+        - name: custom-tools
+          mountPath: /custom-tools
+  volumeMounts:
+    - name: custom-tools
+      mountPath: /usr/local/bin/ksops
+      subPath: ksops
+    - name: custom-tools
+      mountPath: /.config/kustomize/plugin/viaduct.ai/v1/ksops/ksops
+      subPath: ksops
+    - name: sops-age
+      mountPath: /sops-age
+      readOnly: true

@@ -26,73 +26,13 @@ resource "helm_release" "argocd" {
   wait       = true
   timeout    = 600
 
-  values = [
-    yamlencode({
-      configs = {
-        params = {
-          "server.insecure" = true
-        }
-        cm = {
-          "kustomize.buildOptions" = "--enable-alpha-plugins --enable-exec"
-          "timeout.reconciliation" = "15s"
-        }
-      }
-      repoServer = {
-        env = [
-          {
-            name  = "SOPS_AGE_KEY_FILE"
-            value = "/sops-age/keys.txt"
-          },
-          {
-            name  = "XDG_CONFIG_HOME"
-            value = "/.config"
-          }
-        ]
-        volumes = [
-          {
-            name     = "custom-tools"
-            emptyDir = {}
-          },
-          {
-            name = "sops-age"
-            secret = {
-              secretName = kubernetes_secret_v1.sops_age.metadata[0].name
-            }
-          }
-        ]
-        initContainers = [
-          {
-            name    = "install-ksops"
-            image   = var.ksops_image
-            command = ["/usr/local/bin/ksops", "install", "--with-kustomize", "/custom-tools"]
-            volumeMounts = [
-              {
-                name      = "custom-tools"
-                mountPath = "/custom-tools"
-              }
-            ]
-          }
-        ]
-        volumeMounts = [
-          {
-            name      = "custom-tools"
-            mountPath = "/usr/local/bin/ksops"
-            subPath   = "ksops"
-          },
-          {
-            name      = "custom-tools"
-            mountPath = "/.config/kustomize/plugin/viaduct.ai/v1/ksops/ksops"
-            subPath   = "ksops"
-          },
-          {
-            name      = "sops-age"
-            mountPath = "/sops-age"
-            readOnly  = true
-          }
-        ]
-      }
-    })
-  ]
+  # Same values file Argo CD uses to manage itself (infra/argocd-apps/argocd.yaml).
+  values = [file("${path.module}/../../../infra/argocd/values.yaml")]
+
+  # First install only: after bootstrap, Argo CD owns its own upgrades and config through Git.
+  lifecycle {
+    ignore_changes = all
+  }
 
   depends_on = [kubernetes_secret_v1.sops_age]
 }

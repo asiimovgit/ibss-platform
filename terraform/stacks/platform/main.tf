@@ -22,7 +22,6 @@ module "argocd" {
 
   namespace            = var.argocd_namespace
   argocd_chart_version = var.argocd_chart_version
-  ksops_image          = var.ksops_image
   sops_age_key_file    = var.sops_age_key_file
   repo_url             = var.repo_url
   target_revision      = var.target_revision

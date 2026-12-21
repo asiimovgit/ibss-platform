@@ -3,6 +3,7 @@ kind: Kustomization
 
 resources:
   - projects.yaml
+  - argocd.yaml
   - gateway-api.yaml
   - istio-base.yaml
   - istiod.yaml

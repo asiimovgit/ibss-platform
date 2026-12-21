@@ -105,7 +105,12 @@ ensure_age_key() {
   mkdir -p "$(dirname "${SOPS_AGE_KEY_FILE}")"
   if [[ ! -f "${SOPS_AGE_KEY_FILE}" ]]; then
     echo "Generating age key at ${SOPS_AGE_KEY_FILE}..."
-    age-keygen -o "${SOPS_AGE_KEY_FILE}"
+    # age >= 1.3 defaults to post-quantum keys (age1pq...), which sops cannot use yet; ask for a classic X25519 key.
+    if age-keygen --help 2>&1 | grep -q -- '-pq'; then
+      age-keygen -pq=false -o "${SOPS_AGE_KEY_FILE}"
+    else
+      age-keygen -o "${SOPS_AGE_KEY_FILE}"
+    fi
     echo "NOTE: Update workloads/apps/*/secrets/*/.sops.yaml with the public key above and re-encrypt secret.enc.yaml files before pushing."
   fi
 }
