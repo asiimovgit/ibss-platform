@@ -29,19 +29,38 @@ Production-grade local Kubernetes GitOps, Multi-Tenant Security, and Progressive
 
 ```mermaid
 flowchart LR
-  TF["Terraform (Layer 0)"] -->|"Provisions"| Kind["kind Cluster (1 CP + 2 Workers + Calico)"]
-  TF -->|"Bootstraps"| Argo["ArgoCD v3.6 + KSOPS v4.5"]
-  Git["GitHub Repo (main)"] -->|"Polls every 15s"| Argo
+  subgraph L0["Layer 0: IaC & Source"]
+    TF["Terraform (modules/stacks/envs)"]
+    Git["GitHub Repo (main)\ncharts + values + SOPS secrets"]
+  end
 
-  Argo -->|"App-of-Apps (platform)"| Infra["Gateway API + Istio + Rollouts + Prometheus + Tenants"]
-  Argo -->|"ApplicationSet (workloads)"| Apps["charts/app + apps/*/values-env + secrets/env"]
+  subgraph Cluster["kind Cluster (1 CP + 2 Workers · Calico CNI)"]
+    subgraph L1["Layer 1: Platform Add-ons (project: platform)"]
+      Argo["ArgoCD v3.6 + KSOPS v4.5\n(15s poll · selfHeal)"]
+      GW["Istio Gateway (NodePort 30080)\nallowedRoutes: tenant=workloads"]
+      Rollouts["Argo Rollouts v1.11\n(Gateway API plugin)"]
+      Prom["Prometheus\n(scrapes /metrics)"]
+      MS["metrics-server\n(CPU for HPA)"]
+    end
 
-  Client["Client / curl localhost:80"] --> GW["Istio Gateway (NodePort 30080)"]
-  GW -->|"HTTPRoute Weighted Split"| Stable["py-app-stable"]
-  GW -->|"HTTPRoute Weighted Split"| Canary["py-app-canary"]
+    subgraph L2["Layer 2: Tenant Namespace (PSS restricted · default-deny)"]
+      Stable["py-app-stable\n(Secret @ /etc/secrets)"]
+      Canary["py-app-canary\n(Secret @ /etc/secrets)"]
+    end
+  end
 
-  Prom["Prometheus"] -->|"Scrapes /metrics"| Canary
-  Rollouts["Argo Rollouts"] -->|"5xx > 5% -> Auto-Abort"| GW
+  Client["Client / curl localhost:80"] --> GW
+  TF -->|"Provisions cluster + CNI + ArgoCD"| Cluster
+  Git -->|"Pulls manifests + decrypts SOPS"| Argo
+  Argo -->|"App-of-Apps"| L1
+  Argo -->|"Matrix ApplicationSet (apps x envs)"| L2
+
+  GW -->|"HTTPRoute weighted split"| Stable
+  GW -->|"HTTPRoute weighted split"| Canary
+  Prom -->|"Scrapes /metrics"| Canary
+  Prom -->|"AnalysisTemplate (5xx <= 5%)"| Rollouts
+  Rollouts -->|"Adjusts weights / auto-aborts"| GW
+  MS -->|"CPU metrics (HPA 2-6)"| Stable
 ```
 
 ## Secret Decryption & Progressive Delivery Flow
