@@ -4,12 +4,10 @@ Terraform owns **only Layer-0 bootstrap**. Everything inside the cluster (Gatewa
 
 ```text
 terraform/
-├── charts/
-│   └── root-app/     # Central Helm chart for ArgoCD App-of-Apps bootstrap
 ├── modules/
 │   ├── kubernetes/   # kind cluster (1 control-plane + N workers, ports 80/443)
 │   ├── cni/          # Calico CNI for real NetworkPolicy enforcement
-│   └── argocd/       # argocd namespace, sops-age Secret, ArgoCD + KSOPS, root-app
+│   └── argocd/       # argocd namespace, sops-age Secret, ArgoCD (first install) + bootstrap project & root-app (argocd-apps chart)
 ├── stacks/
 │   └── platform/     # Wires modules: kubernetes -> cni -> argocd
 └── envs/

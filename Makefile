@@ -166,7 +166,7 @@ test: ## Run Python unit tests
 
 validate: ## Validate Terraform, Helm chart, Kustomize, bash, and zero plaintext Secrets
 	terraform -chdir=$(TF_STACK) validate
-	helm lint terraform/charts/root-app
+	helm lint workloads/charts/app
 	@for d in infra/argocd-apps infra/istio infra/monitoring infra/tenants; do \
 		kubectl kustomize "$$d" > /dev/null && echo "OK: $$d"; \
 	done

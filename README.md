@@ -5,7 +5,7 @@ Production-grade local Kubernetes GitOps, Multi-Tenant Security, and Progressive
 ## Key Features
 
 - **Layered IaC + GitOps Separation**:
-  - **Layer 0 (`terraform/`)**: Modular Terraform (`modules/{kubernetes,cni,argocd}`, `stacks/platform`, `envs/local/terraform.tfvars`, `charts/root-app`) provisions `kind`, Calico CNI, `sops-age` secret, ArgoCD + KSOPS (first install only; ArgoCD then manages itself from `infra/argocd/values.yaml`), and the root `Application` in a locked-down `bootstrap` AppProject.
+  - **Layer 0 (`terraform/`)**: Modular Terraform (`modules/{kubernetes,cni,argocd}`, `stacks/platform`, `envs/local/terraform.tfvars`) provisions `kind`, Calico CNI, `sops-age` secret, ArgoCD + KSOPS (first install only; ArgoCD then manages itself from `infra/argocd/values.yaml`), and the root `Application` in a locked-down `bootstrap` AppProject (both via the official `argocd-apps` Helm chart).
   - **Layer 1 (`infra/`)**: ArgoCD App-of-Apps manages Gateway API CRDs, Istio, shared Gateway, Argo Rollouts (+ Gateway API plugin & RBAC), Prometheus, and tenant namespace guardrails.
   - **Layer 2 (`workloads/`)**: One shared Helm chart (`workloads/charts/app`) deployed per app × env by a matrix `ApplicationSet` (app list × env/region list). Each Application combines three sources: the chart, per-env values (`workloads/apps/<app>/values-<env>.yaml`), and the KSOPS-decrypted secret (`workloads/apps/<app>/secrets/<env>/`).
 - **Zero-Trust Multi-Tenancy**:
@@ -97,7 +97,6 @@ sequenceDiagram
 ├── Makefile                      # Unified operator control plane (make help)
 ├── .github/workflows/ci.yml      # Tests, Terraform validate, Kustomize lint, secret scan
 ├── terraform/                    # Layer 0 IaC (mKart/mStudio style)
-│   ├── charts/root-app/          # Central Helm chart for ArgoCD App-of-Apps
 │   ├── envs/local/terraform.tfvars
 │   ├── modules/{kubernetes,cni,argocd}/
 │   └── stacks/platform/
