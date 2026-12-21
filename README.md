@@ -73,7 +73,7 @@ sequenceDiagram
 
 ```text
 .
-├── app/                          # Python 3.12 stdlib demo server + tests + non-root Dockerfile
+├── app/                          # Python 3.15 stdlib demo server + tests + non-root Dockerfile
 ├── scripts/bootstrap.sh          # Single-command bootstrap wrapper (CLIs, Terraform, images)
 ├── Makefile                      # Unified operator control plane (make help)
 ├── .github/workflows/ci.yml      # Tests, Terraform validate, Kustomize lint, secret scan
@@ -129,7 +129,7 @@ make set-repo REPO_URL=https://github.com/<your-user>/ibss-platform.git
 # 2. Provision kind, Calico, ArgoCD+KSOPS, Istio, Rollouts, Prometheus, tenants, and workloads
 make bootstrap
 
-# 3. Verify all 9/9 ArgoCD apps are Synced & Healthy
+# 3. Verify all 11/11 ArgoCD apps are Synced & Healthy
 make status
 make demo-dev
 make demo-prod
@@ -143,8 +143,8 @@ Run `make` (or `make help`) for the full list:
 
 | Category | Commands |
 |---|---|
-| **Setup & Lifecycle** | `make set-repo`, `make bootstrap`, `make images`, `make init`, `make plan`, `make apply`, `make destroy` |
-| **Observe & Debug** | `make status`, `make sync [NAME=...]`, `make argocd-pass`, `make ui`, `make prom-ui`, `make rollout-watch [ENV=...]`, `make logs [ENV=...]`, `make events [ENV=...]` |
+| **Setup & Lifecycle** | `make set-repo`, `make bootstrap`, `make build TAG=<version>`, `make images`, `make init`, `make plan`, `make apply`, `make destroy` |
+| **Observe & Debug** | `make status`, `make sync [NAME=...]`, `make argocd-pass`, `make ui`, `make prom-ui`, `make rollouts-ui [ENV=...]`, `make rollout-watch [ENV=...]`, `make logs [ENV=...]`, `make events [ENV=...]` |
 | **Release & Fault** | `make promote APP=py-app ENV=prod TAG=v2`, `make fault APP=py-app ENV=prod RATE=0.5` |
 | **Secrets (SOPS)** | `make secret-edit [APP=...] [ENV=...]`, `make secret-set`, `make secret-rotate`, `make secret-view` |
 | **Test & Validate** | `make fmt`, `make test`, `make validate` |
