@@ -23,7 +23,7 @@ Production-grade local Kubernetes GitOps, Multi-Tenant Security, and Progressive
   - Prometheus `AnalysisTemplate` (`<app>-error-rate`, prod canary step) uses idle-safe PromQL (`or vector(0)`) and automatically aborts/reverts if 5xx error ratio exceeds 5%.
 - **Fast Declarative Reconciliation & Unified Control Plane**:
   - ArgoCD `timeout.reconciliation: "15s"`, `selfHeal: true`, `prune: true`, `SkipDryRunOnMissingResource=true`, and retry backoff.
-  - Single-command `bootstrap.sh` wrapper + categorized `Makefile` covering lifecycle, releases, fault injection, secrets, and debugging.
+  - Single-command `scripts/bootstrap.sh` wrapper + categorized `Makefile` covering lifecycle, releases, fault injection, secrets, and debugging.
 
 ## High-Level Architecture
 
@@ -121,6 +121,8 @@ sequenceDiagram
 | **Multi-App / Multi-Env** | Shared Helm chart + matrix `ApplicationSet` (apps × envs) with per-env values files | One chart for every app, no env Git branches, no hand-written ArgoCD YAML per environment; per-env differences are a small values file. |
 
 ## Quick Start
+
+**Prerequisites on host:** `git`, `curl`, `docker` (running), `kubectl`, `helm`, `terraform` (`scripts/bootstrap.sh` auto-installs `kind`, `sops`, `age`, and `kubectl-argo-rollouts` into `~/.local/bin` if missing).
 
 ```bash
 # 1. Point ArgoCD manifests at your repo (only needed for forks)
