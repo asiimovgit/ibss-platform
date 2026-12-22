@@ -8,14 +8,6 @@ new version returns too many errors, it is **rolled back automatically**.
 Built with **Terraform**, **kind + Calico**, **Argo CD + KSOPS (SOPS/age)**, **Istio + Kubernetes Gateway API**,
 **Argo Rollouts** and **Prometheus**. Hard words are explained in the [glossary](#words-used-in-this-readme) at the end.
 
-**What a reviewer can see in about 15 minutes:**
-
-1. One command creates the cluster, the platform tools and two environments (`dev`, `prod`).
-2. A new version is released to 20% of users first, checked, then to everyone.
-3. A secret is changed in Git (encrypted) and the running app sees it **without a restart**.
-4. A manual change in the cluster is undone by Argo CD within seconds.
-5. A bad version is stopped and rolled back by a metric check, with no human action.
-
 ## How This Meets the Assignment
 
 Each row is one requirement from the assignment, and where to find it in this repo.
@@ -52,67 +44,17 @@ Each row is one requirement from the assignment, and where to find it in this re
 6. The check asks **Prometheus**: "What share of requests failed (HTTP 5xx)?" If it is above 5%,
    the release is stopped and all traffic goes back to the old version.
 
-## Main features (what and why)
+## Security and Isolation
 
-### Three layers, each with one owner
-
-- **Layer 0 (`terraform/`)**: modules in `modules/{kubernetes,cni,argocd}`, joined in `stacks/platform`, with all
-  settings in `envs/local/terraform.tfvars`. It creates `kind`, Calico, the `sops-age` Secret (the decryption key)
-  and the **first** install of Argo CD + KSOPS. It then creates `root-app` inside a locked `bootstrap` project,
-  using the official `argocd-apps` Helm chart. From then on, Argo CD manages itself from `infra/argocd/values.yaml`.
-- **Layer 1 (`infra/`)**: an **App-of-Apps** (one Application that creates the others) installs the Gateway API
-  CRDs, Istio, the shared Gateway, Argo Rollouts (with its Gateway API plugin and permissions), Prometheus,
-  metrics-server and the tenant namespaces.
-- **Layer 2 (`workloads/`)**: one shared Helm chart (`workloads/charts/app`), deployed by a matrix
-  `ApplicationSet` (list of apps × list of environments). Each Application reads three sources:
-  the chart, the environment's values file (`workloads/apps/<app>/values-<env>.yaml`) and the encrypted
-  secret folder (`workloads/apps/<app>/secrets/<env>/`).
-- *Why:* Terraform does only what Argo CD cannot do for itself (create the cluster and install Argo CD).
-  Everything else lives in Git, so it is reviewed in pull requests and Argo CD fixes drift all the time.
-
-### Teams are kept apart (multi-tenancy)
-
-- Three Argo CD **projects** (rule boxes): `bootstrap` (only for `root-app`), `platform` (the tools) and
-  `workloads` (the apps). Apps in `workloads` may deploy only into `dev`/`prod`, may create **no cluster-wide
-  objects** (`clusterResourceWhitelist: []`), and may create only the 8 kinds the chart needs (`namespaceResourceWhitelist`). So an app team
-  cannot create RBAC rules, ServiceAccounts or quotas to give itself more power.
-- The `dev` and `prod` namespaces use **Pod Security Standards `restricted`** (unsafe pods are rejected),
-  a `ResourceQuota` (total CPU/memory/pods), a `LimitRange` (default sizes) and a `default-deny-ingress`
-  network rule. Only namespaces labelled `tenant: workloads` may attach routes to the shared gateway.
-- Calico enforces the network rules. Each app opens traffic only from `istio-system` (the gateway) and
-  `monitoring` (Prometheus). Pods do not get a Kubernetes API token.
-- Pods are hardened: non-root user `10001`, read-only filesystem (`readOnlyRootFilesystem: true`), no privilege escalation
-  (`allowPrivilegeEscalation: false`), all Linux capabilities dropped (`capabilities.drop: [ALL]`), `seccompProfile: RuntimeDefault`, and set CPU/memory `requests`/`limits`.
-  Prod also has a `PodDisruptionBudget` and an autoscaler (`HorizontalPodAutoscaler`, 2–6 pods).
-  The Rollout does not set `replicas` when the autoscaler is on, so Argo CD and the autoscaler do not fight.
-
-### Secrets: encrypted in Git, per app and per environment
-
-- There are **no plain-text Kubernetes `Secret`s in Git**. Each `workloads/apps/<app>/secrets/<env>/` folder has
-  its own `.sops.yaml` (encryption rules), `ksops-generator.yaml`, `kustomization.yaml` and `secret.enc.yaml`
-  (values encrypted with `AES256_GCM`, key protected with `age`). CI fails if a plain Secret or an
-  unencrypted `*.enc.yaml` is committed.
-- Argo CD's `repo-server` decrypts the file **in memory** with KSOPS (`v4.5.1`) and applies `<app>-secret`.
-  The plain value is never written to Git or to disk.
-- **Hot reload, no restart:** the Secret is mounted as read-only files in `/etc/secrets` (not as environment
-  variables). When it changes, the kubelet updates the files in running pods (about 1 minute), and the app
-  reads the file again on every request.
-
-### Safe releases (progressive delivery) and automatic rollback
-
-- One shared Istio gateway (`Gateway` in `istio-system`). Each app has its own `HTTPRoute` in `dev`/`prod`.
-- Argo Rollouts moves traffic in steps: prod `20% → 30s → check → 50% → 30s → 100%`, dev `50% → 10s → 100%`.
-  The steps live in each environment's values file.
-- The check is an `AnalysisTemplate` (`<app>-error-rate`, used in prod). It asks Prometheus for the 5xx error
-  ratio. If the ratio is above 5%, the release is aborted and traffic goes back to the stable version.
-  With no traffic, the query returns 0 (`or vector(0)`), so the check does not fail by mistake.
-
-### Fast feedback and one control panel
-
-- Argo CD checks Git every 15 seconds (`timeout.reconciliation: "15s"`), undoes manual changes (`selfHeal: true`),
-  deletes what was removed from Git (`prune: true`) and retries with backoff if something is not ready yet (`SkipDryRunOnMissingResource=true` lets an app sync before its CRD exists).
-- `scripts/bootstrap.sh` does the full setup in one command. The `Makefile` has short commands for setup,
-  releases, fault injection, secrets and debugging (`make help`).
+- **Secrets:** no plain-text `Secret` in Git. Each `workloads/apps/<app>/secrets/<env>/` has its own `.sops.yaml` and
+  an encrypted `secret.enc.yaml`. Argo CD decrypts it in memory with KSOPS. CI fails if a plain Secret is committed.
+  The Secret is mounted as files in `/etc/secrets`, so a new value reaches running pods **without a restart**.
+- **Argo CD projects:** `bootstrap` (only `root-app`), `platform` (tools), `workloads` (apps). Apps may deploy only
+  to `dev`/`prod`, may not create cluster-wide objects, and may create only the 8 kinds the chart needs.
+- **Namespaces:** `dev` and `prod` use Pod Security `restricted`, a `ResourceQuota`, a `LimitRange` and `default-deny-ingress`.
+- **Network:** Calico enforces the rules. Each app allows traffic only from the gateway (`istio-system`) and Prometheus (`monitoring`).
+- **Pods:** non-root user `10001`, read-only filesystem, all capabilities dropped, no API token, CPU/memory
+  `requests`/`limits`. Prod adds a `PodDisruptionBudget` and an autoscaler (2–6 pods).
 
 ## High-Level Architecture
 
@@ -191,7 +133,7 @@ sequenceDiagram
 ├── scripts/bootstrap.sh          # One-command setup (CLIs, Terraform, images)
 ├── Makefile                      # Short commands for everything (make help)
 ├── .github/workflows/ci.yml      # Tests, Terraform validate, Kustomize lint, secret checks
-├── terraform/                    # Layer 0 IaC (mKart/mStudio style)
+├── terraform/                    # Layer 0: cluster, network, first Argo CD install
 │   ├── envs/local/terraform.tfvars   # all settings in one file
 │   ├── modules/{kubernetes,cni,argocd}/  # reusable blocks
 │   └── stacks/platform/              # joins the modules in order
@@ -268,24 +210,26 @@ make demo-prod
   `{"version": "v2", "env": "prod", "secret_checksum": "…", "pod": "…"}`.
   `secret_checksum` is a short hash of the secret, so you can see when it changes without showing the secret.
 
+Names: Argo CD Applications are `<app>-<region>-<env>` (e.g. `py-app-ap-south-1-prod`); the app they
+deploy is the Rollout `py-app` in the `dev` and `prod` namespaces.
+
 *(Optional, for a browser: add `127.0.0.1 dev.demo.local prod.demo.local` to `/etc/hosts` and open
 `http://dev.demo.local` / `http://prod.demo.local`.)*
 
 ## `Makefile` Commands
 
-Run `make` (or `make help`) for the full list.
+Run `make help` for the full list. The main ones:
 
-| Group | Commands | What they are for |
-|---|---|---|
-| **Setup & Lifecycle** | `make set-repo`, `make bootstrap`, `make build TAG=<version>`, `make images`, `make init`, `make plan`, `make apply`, `make destroy` | Create, update or delete the whole platform; build and load app images into kind |
-| **Observe & Debug** | `make status`, `make sync [NAME=...]`, `make argocd-pass`, `make ui`, `make prom-ui`, `make rollouts-ui [ENV=...]`, `make rollout-watch [ENV=...]`, `make logs [ENV=...]`, `make events [ENV=...]` | See what runs, open the UIs, watch a canary, read logs and events |
-| **Release & Fault** | `make promote APP=py-app ENV=prod TAG=v2`, `make fault APP=py-app ENV=prod RATE=0.5` | Change the image tag or the fake error rate in the values file (you then commit and push) |
-| **Secrets (SOPS)** | `make secret-edit [APP=...] [ENV=...]`, `make secret-set`, `make secret-rotate`, `make secret-view` | Edit, set, rotate or read an encrypted secret |
-| **Test & Validate** | `make fmt`, `make test`, `make validate` | Format, run unit tests, check Terraform and Kustomize files |
-| **Live Demo** | `make demo-dev`, `make demo-prod`, `make demo-traffic`, `make demo-drift` | Call the app, send 60 requests, or make a manual change for Argo CD to undo |
+| Group | Commands |
+|---|---|
+| Setup | `make bootstrap`, `make build TAG=<version>`, `make destroy` |
+| Check | `make status`, `make ui`, `make rollout-watch`, `make logs` |
+| Release | `make promote ENV=<env> TAG=<tag>`, `make fault ENV=<env> RATE=<0..1>` |
+| Secrets | `make secret-set`, `make secret-rotate`, `make secret-view` |
+| Demo | `make demo-dev`, `make demo-prod`, `make demo-traffic`, `make demo-drift` |
+| Test | `make test`, `make validate` |
 
-The `promote`, `fault` and `secret-*` commands only edit files. They never change the cluster directly:
-the change goes through Git and Argo CD, which is the GitOps rule.
+`promote`, `fault` and `secret-*` only edit files. You commit and push; Argo CD does the rest.
 
 ## 15-Minute Live Demo Runbook
 
@@ -330,35 +274,20 @@ the change goes through Git and Argo CD, which is the GitOps rule.
 
 ## Promotion Flow (dev → prod)
 
-A new version always goes to **dev first**, and the **same tag** then goes to prod. Each move is one small Git
-change, so it is reviewed in a pull request and can be undone with `git revert`.
+A new version goes to **dev first**; then the **same tag** goes to prod. Each move is one reviewed Git change:
 
 ```bash
-# 1. Build the new version and release it to dev
-make build TAG=v3
-make promote APP=py-app ENV=dev TAG=v3
-git add workloads/ && git commit -m "chore(dev): promote py-app to v3" && git push
-
-# 2. Check dev: the reply shows "version": "v3"
-make demo-dev
-
-# 3. Release the same tag to prod (canary with the metric check)
-make promote APP=py-app ENV=prod TAG=v3
-git add workloads/ && git commit -m "chore(prod): promote py-app to v3" && git push
-make rollout-watch
+make promote APP=py-app ENV=dev TAG=v3    # commit + push, check with make demo-dev
+make promote APP=py-app ENV=prod TAG=v3   # commit + push, watch with make rollout-watch
 ```
-
-**What is automatic and what is not:**
 
 | Step | Who does it |
 |---|---|
-| Deploying after a Git change (both environments) | Argo CD, automatically, within 15 seconds |
-| Moving traffic step by step inside an environment | Argo Rollouts, automatically (dev: `50% → 10s → 100%`; prod: `20% → 30s → check → 50% → 30s → 100%`) |
-| Rolling back a bad version in prod | Argo Rollouts, automatically, when the 5xx ratio is above 5% |
-| Moving a version from dev to prod | A person, with one reviewed Git change. This is on purpose: prod changes stay visible and approved |
+| Deploy after a Git change | Argo CD, automatically (within 15s) |
+| Move traffic step by step, and roll back on errors | Argo Rollouts, automatically |
+| Move a version from dev to prod | A person, with one reviewed Git change (on purpose) |
 
-To make dev → prod automatic later, add Argo CD Image Updater or Kargo. They write the same Git change
-for you (for example after dev has been healthy for some time), so the GitOps flow stays the same.
+To automate dev → prod later, add Argo CD Image Updater or Kargo. They write the same Git change for you.
 
 ## Adding an App or Environment
 
@@ -381,29 +310,11 @@ to an environment variable for local runs.
 
 ## Managing Secrets & Multiple Recipients (`age`)
 
-Never share private keys (`~/.config/sops/age/keys.txt`). Each teammate creates their own `age` key pair
-(`age-keygen`) and sends only their **public key** (`age1...`). Add it as another recipient in that app/env's `.sops.yaml`:
-
-```yaml
-creation_rules:
-  - path_regex: .*\.enc\.yaml$
-    encrypted_regex: ^(data|stringData)$
-    age: >-
-      age1693nvualt4z7nlu8gyxrupg55deedel5vzz2a2mmq8s839d9dvjs8wq97t,
-      age1teammatepublickeyexample000000000000000000000000000000000
-```
-
-Then encrypt the data key again for all recipients. Run it inside the folder so sops finds that folder's `.sops.yaml`:
-
-```bash
-(cd workloads/apps/py-app/secrets/dev && sops updatekeys secret.enc.yaml)
-```
-
-New keys must be the classic X25519 type (`age-keygen -pq=false`). age 1.3 and newer create post-quantum
-`age1pq…` keys by default, and sops cannot use those yet.
-
-To remove someone, delete their public key from `.sops.yaml`, run `sops updatekeys` again, and rotate the
-secrets with `make secret-rotate` (they may have seen the old values).
+- Never share the private key (`~/.config/sops/age/keys.txt`). Keep it: without it the secrets in Git cannot be decrypted.
+- To add a teammate: they run `age-keygen -pq=false` and send their **public** key (`age1...`). Add it to `age:`
+  in that folder's `.sops.yaml` (comma-separated), then run inside the folder:
+  `(cd workloads/apps/py-app/secrets/dev && sops updatekeys secret.enc.yaml)`.
+- To remove someone: delete their key, run `sops updatekeys` again, and `make secret-rotate`.
 
 ## Troubleshooting
 
@@ -420,60 +331,24 @@ secrets with `make secret-rotate` (they may have seen the old values).
 
 ## Production Scaling Roadmap
 
-What would change for 20+ services on a cloud cluster (EKS/GKE/AKS):
-
-- **A separate encryption key per team/environment:** replace the shared local `age` key with per-environment
-  AWS/GCP KMS keys in each `.sops.yaml`.
-- **Per-team Argo CD login (SSO) and projects:** split the `workloads` project per team, linked to OIDC groups.
-- **Automatic image releases:** replace local `kind`/`ctr` image loading with GHCR/ECR + Argo CD Image Updater.
-- **Storage and high availability:** give Prometheus persistent storage, run several `argocd-repo-server`
-  copies, and use a `LoadBalancer` Service for the gateway.
-- **Many clusters:** label the Argo CD cluster Secrets and use the cluster generator in the ApplicationSets
-  (Argo CD's recommended pattern).
-
-## Best-Practices Check (December 2026)
-
-Checked against current Argo CD, AWS GitOps Bridge, SOPS and HashiCorp guidance.
-
-| Practice | Status |
-|---|---|
-| Environments are folders/values files on one branch, not one branch per environment | ✅ |
-| Terraform installs Argo CD once + one root App-of-Apps, then Git takes control | ✅ (with the official `argocd-apps` chart) |
-| Argo CD manages its own install from Git | ✅ (`ignore_changes` in Terraform, prune off, no finalizer) |
-| App-of-Apps for a hand-picked set of tools, ApplicationSet for repeated things | ✅ |
-| One shared generic chart for services | ✅ (`workloads/charts/app`) |
-| Manifests at most ~4 folders deep; one tool (Helm *or* Kustomize) per Argo CD app | ✅ |
-| Every platform component pinned (no `latest`) | ✅ (only the CI runner uses `ubuntu-latest`) |
-| One root `.sops.yaml` with a `path_regex` rule per environment | ⏳ planned (today: one `.sops.yaml` per environment folder) |
-| No unused code: 3 unused Terraform module outputs; image-build logic repeated in `bootstrap.sh` and `Makefile` | ⏳ planned |
-| A separate encryption key per environment | ⏳ planned (dev and prod share one `age` key) |
-
-Not done **on purpose**:
-
-- Joining the tool Applications into one ApplicationSet: it would lose the install order (sync waves) across
-  the mixed Helm and Git sources.
-- Using plain folders instead of single-file `kustomization.yaml`s: it would remove the `kubectl kustomize` check in CI.
-- Flattening the Terraform modules: it would lose the easy swap from the kind module to an EKS module.
+- **Keys:** a separate key per environment (today dev and prod share one `age` key), then AWS/GCP KMS.
+- **Teams:** one Argo CD project per team, with SSO login.
+- **Images:** a registry (GHCR/ECR) and Argo CD Image Updater instead of loading images into kind.
+- **Reliability:** Prometheus storage, several `argocd-repo-server` copies, a `LoadBalancer` gateway.
+- **Regions:** `ap-south-1` in the app names is a region label only; today everything runs on one cluster.
+  A second region is one more entry in `workloads-appset.yaml` pointing at another cluster.
 
 ## Words used in this README
 
 | Word | Meaning |
 |---|---|
-| **GitOps** | Git is the one place that says what should run. A tool in the cluster pulls from Git and makes the cluster match it. |
-| **Drift** | The cluster no longer matches Git, for example after a manual change. |
-| **Reconcile / self-heal** | Compare Git with the cluster and fix the difference. Self-heal undoes manual changes. |
-| **Prune** | Delete objects that were removed from Git. |
-| **Application / App-of-Apps** | An Argo CD Application deploys one folder or chart. An App-of-Apps is an Application whose job is to create other Applications. |
-| **ApplicationSet** | A template that creates many Applications from lists (here: apps × environments). |
-| **AppProject (project)** | A rule box in Argo CD: which repos, namespaces and object kinds its Applications may use. |
-| **Sync wave** | An order number. Lower waves are installed first (for example CRDs before the things that use them). |
-| **CRD** | A new object type added to Kubernetes (for example `Rollout` or `Gateway`). |
-| **CNI** | The network plugin that gives pods their network (here: Calico). |
-| **Gateway / HTTPRoute** | The Gateway is the shared entry point for traffic. An HTTPRoute is an app's rule: which host name goes to which Service. |
-| **Canary release** | Send a small share of users to the new version first, check it, then send everyone. |
-| **AnalysisTemplate** | The metric check that decides "continue" or "roll back" during a canary. |
+| **GitOps** | Git says what should run; a tool in the cluster makes the cluster match Git. |
+| **Drift / self-heal** | Drift: the cluster no longer matches Git. Self-heal: Argo CD changes it back. |
+| **App-of-Apps** | One Argo CD Application whose job is to create the other Applications. |
+| **ApplicationSet** | A template that creates many Applications (here: apps × environments). |
+| **Sync wave** | An order number: lower waves are installed first. |
+| **Canary** | Send a small share of users to the new version first, check it, then everyone. |
+| **AnalysisTemplate** | The metric check that decides "continue" or "roll back". |
+| **SOPS / age / KSOPS** | SOPS encrypts values in YAML; age is the key pair; KSOPS lets Argo CD decrypt them. |
 | **NetworkPolicy** | A firewall rule between pods. |
-| **Pod Security Standards (PSS)** | Built-in Kubernetes rules that reject unsafe pods, for example pods running as root. |
-| **HPA / PDB** | HPA adds or removes pods based on CPU. PDB keeps a minimum number of pods running during maintenance. |
-| **SOPS / age / KSOPS** | SOPS encrypts the values inside a YAML file. age is the key pair (public key encrypts, private key decrypts). KSOPS lets Argo CD decrypt SOPS files. |
-| **Idempotent** | Safe to run twice: the second run changes nothing. |
+| **HPA / PDB** | HPA adds or removes pods by CPU. PDB keeps a minimum number of pods during maintenance. |
