@@ -30,7 +30,7 @@ help: ## Show available commands
 ##@ Setup & Lifecycle
 set-repo: ## Set GitHub repoURL across infra/argocd-apps (REPO_URL=...)
 	@test -n "$(REPO_URL)" || { echo "ERROR: usage: make set-repo REPO_URL=https://github.com/<user>/ibss-platform.git"; exit 1; }
-	@sed -i 's|https://github.com/YOUR_ORG/ibss-platform.git|$(REPO_URL)|g' infra/argocd-apps/*.yaml
+	@sed -i 's|https://github.com/[^/]*/ibss-platform.git|$(REPO_URL)|g' infra/argocd-apps/*.yaml
 	@echo "Updated infra/argocd-apps/*.yaml -> $(REPO_URL)"
 
 bootstrap: ## Full bootstrap via ./scripts/bootstrap.sh (CLIs, Terraform Layer-0, images, ArgoCD)
@@ -47,9 +47,9 @@ build: ## Build and load a single demo-app tag into kind (usage: make build TAG=
 		done; \
 	fi
 
-images: ## Rebuild and load demo-app:v1, v2, v2-bad into kind cluster
+images: ## Rebuild and load demo-app:v1, v2, v3, v2-bad into kind cluster
 	@docker info >/dev/null 2>&1 || { echo "ERROR: Docker daemon is not running."; exit 1; }
-	@for tag in v1 v2 v2-bad; do \
+	@for tag in v1 v2 v3 v2-bad; do \
 		echo "Building demo-app:$$tag..."; \
 		docker build --build-arg "APP_VERSION=$$tag" -t "demo-app:$$tag" app/; \
 		if ! kind load docker-image "demo-app:$$tag" --name "$(CLUSTER_NAME)" 2>/dev/null; then \
@@ -180,8 +180,8 @@ demo-dev: ## Curl dev endpoint via Istio Gateway
 demo-prod: ## Curl prod endpoint via Istio Gateway
 	@curl -sfS -H "Host: prod.demo.local" http://localhost/ && echo || { echo "ERROR: prod endpoint unreachable (check make status)."; exit 1; }
 
-demo-traffic: ## Send 60 requests to prod (for canary & bonus auto-rollback demo)
-	@for i in $$(seq 1 60); do \
+demo-traffic: ## Send 300 requests to prod in 2.5 minutes (for canary & bonus auto-rollback demo)
+	@for i in $$(seq 1 300); do \
 		printf "#%02d " "$$i"; \
 		curl -sS -w " [http=%{http_code}]\n" -H "Host: prod.demo.local" http://localhost/ || echo " [http=err]"; \
 		sleep 0.5; \

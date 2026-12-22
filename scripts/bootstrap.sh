@@ -127,7 +127,7 @@ load_image_into_kind() {
 }
 
 build_and_load_images() {
-  for tag in v1 v2 v2-bad; do
+  for tag in v1 v2 v3 v2-bad; do
     echo "Building demo-app:${tag}..."
     docker build --build-arg "APP_VERSION=${tag}" -t "demo-app:${tag}" app/
     echo "Loading demo-app:${tag} into kind cluster ${CLUSTER_NAME}..."
