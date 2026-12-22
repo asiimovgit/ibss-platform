@@ -1,6 +1,6 @@
 # Per-env overrides for py-app in prod (layered over workloads/charts/app/values.yaml).
 # Edited by: make promote / fault / secret-rotate ENV=prod
-tag: v3
+tag: v2
 simulateErrorRate: "0"
 secretRev: "1"
 
