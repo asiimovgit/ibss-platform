@@ -5,6 +5,7 @@ metadata:
 spec:
   args:
     - name: env
+    - name: canary-hash
   metrics:
     - name: http-5xx-ratio
       interval: 15s
@@ -16,7 +17,7 @@ spec:
           address: {{ .Values.prometheus.address }}
           query: |
             (
-              sum(rate(http_requests_total{status=~"5..",app="{{ .Values.name }}",env="{{`{{args.env}}`}}"}[1m]))
+              sum(rate(http_requests_total{status=~"5..",app="{{ .Values.name }}",env="{{`{{args.env}}`}}",rollouts_pod_template_hash="{{`{{args.canary-hash}}`}}"}[1m]))
               /
-              (sum(rate(http_requests_total{app="{{ .Values.name }}",env="{{`{{args.env}}`}}"}[1m])) > 0)
+              (sum(rate(http_requests_total{app="{{ .Values.name }}",env="{{`{{args.env}}`}}",rollouts_pod_template_hash="{{`{{args.canary-hash}}`}}"}[1m])) > 0)
             ) or vector(0)
