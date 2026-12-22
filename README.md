@@ -22,11 +22,11 @@ Each row is one requirement from the assignment, and where to find it in this re
 | Demo app in simulated environments | Python server in `dev` and `prod` namespaces | `app/`, `infra/tenants/` |
 | Canary or Blue/Green with an advanced controller and the router | Argo Rollouts canary; its Gateway API plugin changes the Istio `HTTPRoute` weights | `workloads/charts/app/templates/rollout.yaml`, `httproute.yaml` |
 | Promotion only through code or metrics, no manual `kubectl` | `make promote` / `make fault` only edit Git files; the metric check decides go or rollback | [Promotion Flow](#promotion-flow-dev--prod), `Makefile` |
-| Drift detection and self-healing | Argo CD checks Git every 15s with `selfHeal: true`; `make demo-drift` shows it | `infra/argocd/values.yaml`, demo step 4 |
+| Drift detection and self-healing | Argo CD keeps comparing the cluster with Git (`selfHeal: true`); `make demo-drift` shows it | `infra/argocd/values.yaml`, demo step 4 |
 | Requests/limits and network policies | Requests/limits in the chart + `LimitRange`; `default-deny` + one allow rule per app | `workloads/charts/app/values.yaml`, `infra/tenants/namespaces.yaml`, `networkpolicy.yaml` |
 | README explaining architecture and flow | This file: [How it works](#how-it-works-in-6-steps), diagrams, [Why We Built It This Way](#why-we-built-it-this-way) | `README.md` |
 | 15-minute demo: version update, secret rotation, drift | Runbook steps 2, 3 and 4 | [Live Demo Runbook](#15-minute-live-demo-runbook) |
-| Bonus: automatic rollback on errors | `AnalysisTemplate` asks Prometheus for the 5xx ratio; above 5% the canary is aborted | `workloads/charts/app/templates/analysis-template.yaml`, demo step 5 |
+| Bonus: automatic rollback on errors | `AnalysisTemplate` asks Prometheus for the canary's 5xx ratio; above 5% the canary is aborted | `workloads/charts/app/templates/analysis-template.yaml`, demo step 5 |
 
 ## How it works (in 6 steps)
 
@@ -41,7 +41,7 @@ Each row is one requirement from the assignment, and where to find it in this re
    Argo CD sees the change within 15 seconds.
 5. **Argo Rollouts** starts the new version next to the old one and moves traffic step by step:
    20% → wait → check → 50% → wait → 100%.
-6. The check asks **Prometheus**: "What share of requests failed (HTTP 5xx)?" If it is above 5%,
+6. The check asks **Prometheus**: "What share of the new version's requests failed (HTTP 5xx)?" If it is above 5%,
    the release is stopped and all traffic goes back to the old version.
 
 ## Security and Isolation
@@ -70,7 +70,7 @@ flowchart LR
 
   subgraph Cluster["kind Cluster (1 CP + 2 Workers · Calico CNI)"]
     subgraph L1["Layer 1: Platform Add-ons (project: platform)"]
-      Argo["ArgoCD v3.6 + KSOPS v4.5\n(15s poll · selfHeal)"]
+      Argo["ArgoCD v3.6 + KSOPS v4.5\n(polls Git · selfHeal)"]
       GW["Istio Gateway (NodePort 30080)\nallowedRoutes: tenant=workloads"]
       Rollouts["Argo Rollouts v1.11\n(Gateway API plugin)"]
       Prom["Prometheus\n(scrapes /metrics)"]
@@ -112,7 +112,7 @@ sequenceDiagram
   participant Prom as Prometheus
 
   Dev->>Git: make promote / make secret-set + git push
-  Argo->>Git: Poll (15s) & fetch manifests
+  Argo->>Git: Poll & fetch manifests
   Argo->>Argo: KSOPS decrypts secret.enc.yaml in memory
   Note over Argo: Secret-only change: Secret updated in place,<br/>kubelet refreshes /etc/secrets in running pods (no new revision)
   Argo->>Rollout: Apply new Rollout revision
@@ -182,7 +182,7 @@ Every platform part has a fixed version, so a rebuild gives the same result.
 | **Many apps, many environments** | One shared Helm chart + matrix `ApplicationSet` (apps × envs) with a values file per environment | One chart for every app, no Git branch per environment, no hand-written Argo CD YAML per environment. The difference between dev and prod is one small values file. |
 | **Bootstrap seed** | Terraform installs Argo CD once, then creates `root-app` + a `bootstrap` project with the official `argocd-apps` chart | Argo CD cannot create its own first Application. Terraform does only that, then Git takes control (the same pattern as AWS's GitOps Bridge). |
 | **Argo CD upgrades** | Argo CD manages itself (`infra/argocd-apps/argocd.yaml`, values in `infra/argocd/values.yaml`); Terraform has `ignore_changes = all` | Argo CD upgrades and settings go through pull requests like everything else. Prune is off and there is no finalizer, so a bad change cannot uninstall Argo CD. |
-| **Tools vs apps** | App-of-Apps for the 8 tools (plus Argo CD itself), ApplicationSet for apps × envs | App-of-Apps fits a hand-picked, mixed set of tools and keeps the install order (sync waves). An ApplicationSet fits the same thing repeated many times. |
+| **Tools vs apps** | App-of-Apps for the 8 tools (plus Argo CD itself), ApplicationSet for apps × envs | App-of-Apps fits a hand-picked, mixed set of tools and creates them in order (sync waves). An ApplicationSet fits the same thing repeated many times. |
 
 ## Quick Start
 
@@ -192,6 +192,7 @@ Every platform part has a fixed version, so a rebuild gives the same result.
 ```bash
 # 1. Point Argo CD at your repo (only needed if you forked it)
 make set-repo REPO_URL=https://github.com/<your-user>/ibss-platform.git
+git commit -am "chore: use my fork" && git push   # Argo CD reads Git, not your laptop
 
 # 2. Create kind, Calico, Argo CD + KSOPS, Istio, Rollouts, Prometheus, tenants and the apps
 make bootstrap
@@ -264,13 +265,14 @@ Run `make help` for the full list. The main ones:
 5. **Bonus: automatic rollback based on metrics:**
    ```bash
    make promote APP=py-app ENV=prod TAG=v2-bad
-   make fault APP=py-app ENV=prod RATE=0.5
+   make fault APP=py-app ENV=prod RATE=1
    git add workloads/ && git commit -m "test(prod): trigger canary rollback" && git push
-   make demo-traffic  # Prometheus sees >5% 5xx -> Argo Rollouts aborts and goes back to stable
+   make sync NAME=py-app-ap-south-1-prod   # start now instead of waiting for the next Git check
+   make demo-traffic  # >5% of the canary's requests fail -> Argo Rollouts aborts and goes back to stable
    ```
-   *What to look for:* some requests show `[http=500]` while the canary gets 20% of the traffic. The analysis
-   fails, the Rollout shows `Degraded`/aborted, and all requests go back to the stable version. To finish, fix the
-   tag and the fault in Git (`make promote … TAG=v3`, `make fault … RATE=0`) and push.
+   *What to look for:* some requests show `[http=500]` while the canary gets 20% of the traffic. After about a
+   minute the analysis fails, the Rollout shows `Degraded`/aborted, and all requests go back to the stable version.
+   To finish, undo the bad release in Git: `git revert --no-edit HEAD && git push`.
 
 ## Promotion Flow (dev → prod)
 
@@ -283,7 +285,7 @@ make promote APP=py-app ENV=prod TAG=v3   # commit + push, watch with make rollo
 
 | Step | Who does it |
 |---|---|
-| Deploy after a Git change | Argo CD, automatically (within 15s) |
+| Deploy after a Git change | Argo CD, automatically (within about a minute, or at once with `make sync`) |
 | Move traffic step by step, and roll back on errors | Argo Rollouts, automatically |
 | Move a version from dev to prod | A person, with one reviewed Git change (on purpose) |
 
@@ -303,7 +305,8 @@ To automate dev → prod later, add Argo CD Image Updater or Kargo. They write t
 5. Commit and push. The ApplicationSet creates the new Applications automatically.
 
 **A new environment or region:** add one entry (`region`, `env`, `namespace`, `server`) to the environment list
-in the same file, then add `values-<env>.yaml` and `secrets/<env>/` for every app.
+in the same file, then add `values-<env>.yaml` and `secrets/<env>/` for every app. Also allow the new namespace or
+cluster in the `workloads` project (`infra/argocd-apps/projects.yaml`) and add the namespace to `infra/tenants/namespaces.yaml`.
 
 **In the app code:** read secrets with `read_secret("KEY")`. It reads the file in `/etc/secrets` and falls back
 to an environment variable for local runs.
@@ -336,7 +339,8 @@ to an environment variable for local runs.
 - **Images:** a registry (GHCR/ECR) and Argo CD Image Updater instead of loading images into kind.
 - **Reliability:** Prometheus storage, several `argocd-repo-server` copies, a `LoadBalancer` gateway.
 - **Regions:** `ap-south-1` in the app names is a region label only; today everything runs on one cluster.
-  A second region is one more entry in `workloads-appset.yaml` pointing at another cluster.
+  A second region needs one more entry in `workloads-appset.yaml`, its own values and secrets files, and a second
+  cluster that is registered in Argo CD, allowed in the `workloads` project and has the platform tools installed.
 
 ## Words used in this README
 
